@@ -9,6 +9,7 @@ use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\Extension\Bundle;
 use MarkupCarve\Carve\Extension\Claim;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
+use MarkupCarve\Carve\Extension\Name;
 use MarkupCarve\Carve\Extension\Navigation;
 use MarkupCarve\Carve\Extension\RenderHost;
 use MarkupCarve\Carve\Node;
@@ -118,6 +119,16 @@ class ExtensionFactoryTest extends TestCase
         self::assertStringContainsString('href="https://else.test/a" rel="noopener noreferrer nofollow" target="_blank"', $html);
     }
 
+    public function testNameCasesCreateExtensions(): void
+    {
+        self::assertCount(2, $this->factory->create(Name::Tabs));
+        $extensions = $this->factory->create(['type' => Name::ExternalLinks, 'internal_hosts' => ['example.test']]);
+        $html = Carve::render('[inside](https://example.test/a) [outside](https://else.test/a)', ['extensions' => $extensions]);
+        self::assertStringNotContainsString('href="https://example.test/a" target=', $html);
+        self::assertStringContainsString('href="https://else.test/a" rel="noopener noreferrer" target="_blank"', $html);
+        self::assertContains('tab_normalize', ExtensionFactory::types());
+    }
+
     public function testTabsAriaMode(): void
     {
         $extensions = $this->factory->create(['type' => 'tabs', 'mode' => 'aria']);
@@ -133,7 +144,7 @@ class ExtensionFactoryTest extends TestCase
         self::assertInstanceOf(ExtensionDefinition::class, $extensions[0]);
         self::assertInstanceOf(ExtensionDefinition::class, $extensions[1]);
         self::assertSame(
-            ['laravel.plantuml.plantuml', 'laravel.plantuml.puml'],
+            ['carve.plantuml.plantuml', 'carve.plantuml.puml'],
             [$extensions[0]->name, $extensions[1]->name],
         );
     }
