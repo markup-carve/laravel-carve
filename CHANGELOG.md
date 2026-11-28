@@ -6,6 +6,12 @@
 
 - Rename the Carve 0.2 engine imports to `MarkupCarve\Carve\Carve` and pin the renamed engine at `db1624daf9`. Remove temporary `Carve2` names and 0.1 code paths.
 - Remove the 0.1 docs grammar dependency; code blocks use the built-in plain-text fallback until a 0.2 grammar is available.
+- Remove the 0.1 `ExtensionFactory::TYPE_*` constants; pass a carve-php `Name` case or its string value instead. `TYPE_AUTOLINK` is `Name::Autolink`, `TYPE_CITATIONS` is `Name::Citations`, `TYPE_CODE_CALLOUTS` is `Name::CodeCallouts`, `TYPE_CODE_GROUP` is `Name::CodeGroup`, `TYPE_COLOR_SWATCH` is `Name::ColorSwatch`, `TYPE_DEFAULT_ATTRIBUTES` is `Name::DefaultAttributes`, `TYPE_DETAILS` is `Name::Details`, `TYPE_EXTERNAL_LINKS` is `Name::ExternalLinks`, `TYPE_FENCED_RENDER` is `Name::FencedRender`, `TYPE_GLOSSARY` is `Name::Glossary`, `TYPE_HEADING_NUMBERS` is `Name::HeadingNumbers`, `TYPE_HEADING_PERMALINKS` is `Name::HeadingPermalinks`, `TYPE_HEADING_REFERENCE` is `Name::HeadingReference`, `TYPE_IMG_FENCE` is `Name::ImgFence`, `TYPE_INDEX` is `Name::Index`, `TYPE_INLINE_FOOTNOTES` is `Name::InlineFootnotes`, `TYPE_LIST_TABLE` is `Name::ListTable`, `TYPE_MATH_BLOCK` is `Name::MathBlock`, `TYPE_MERMAID` is `Name::Mermaid`, `TYPE_PLANTUML` is `Name::Plantuml`, `TYPE_SEMANTIC_SPAN` is `Name::SemanticSpan`, `TYPE_SMART_QUOTES` is `Name::SmartQuotes`, `TYPE_SPOILER` is `Name::Spoiler`, `TYPE_TAB_NORMALIZE` is `Name::TabNormalize`, `TYPE_TABLE_OF_CONTENTS` is `Name::TableOfContents`, `TYPE_TABS` is `Name::Tabs`, `TYPE_TOC_PLACEMENT` is `Name::TocPlacement` and `TYPE_WIKILINKS` is `Name::Wikilinks`. `TYPE_HEADING_LEVEL_SHIFT` is the `heading_shift` render option, `TYPE_MENTIONS` is the `social` setting, `TYPE_ADMONITION` and `TYPE_FRONTMATTER` are core 0.2 syntax, and `TYPE_ASCII_HEADING_IDS`, `TYPE_LOWERCASE_HEADING_IDS` and `TYPE_PLUS_BULLET` have no 0.2 name.
+- PlantUML fence definitions are named `carve.plantuml.plantuml` and `carve.plantuml.puml` instead of `laravel.plantuml.*`; the HTML is unchanged.
+
+### Improvements
+
+- `ExtensionFactory::create()` accepts carve-php `MarkupCarve\Carve\Extension\Name` cases, alone or as the `type` of an array config, and builds every name through `Name::create()`. This adds the `tab_normalize`, `inline_footnotes` and `index` names; carve-php main is pinned at `e8bca22808`.
 
 ### Changed
 
