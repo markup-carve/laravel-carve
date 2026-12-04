@@ -10,9 +10,9 @@ latest_edit_branch="${DOCS_LATEST_EDIT_BRANCH:-0.1}"
 latest_series="${DOCS_LATEST_SERIES:-}"
 secondary_ref="${DOCS_SECONDARY_REF-}"
 secondary_base="${DOCS_SECONDARY_BASE:-/laravel-carve/0.2/}"
-secondary_label="${DOCS_SECONDARY_LABEL:-0.2 (dev)}"
+secondary_label="${DOCS_SECONDARY_LABEL:-0.2}"
 secondary_edit_branch="${DOCS_SECONDARY_EDIT_BRANCH:-main}"
-secondary_series="${DOCS_SECONDARY_SERIES-dev}"
+secondary_series="${DOCS_SECONDARY_SERIES:-}"
 combined_dist="$repo_dir/docs/.vitepress/dist-versioned"
 worktrees=()
 

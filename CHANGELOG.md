@@ -6,7 +6,7 @@
 
 ### Breaking
 
-- Port Laravel rendering, parsing, includes, lint, HTML import, formatting, validation, and result metadata to the Carve 0.2 engine (carve-php `main`). Engine imports are `MarkupCarve\Carve\Carve`; 0.1 code paths are gone (#54, #55).
+- Port Laravel rendering, parsing, includes, lint, HTML import, formatting, validation, and result metadata to the Carve 0.2 engine (carve-php 0.2.0). Engine imports are `MarkupCarve\Carve\Carve`; 0.1 code paths are gone (#54, #55).
 - Replace 0.1 safe mode and preset settings with Carve 0.2 raw HTML, URL policy, and profile options (#54).
 - Accept Carve 0.2 extension definitions and providers. Former 0.1 extensions that carve-php 0.2 does not ship fail explicitly (#54).
 - Replace the `heading_levels` extension with the `heading_shift` profile setting; the old name fails with a pointer to the setting (#66).
@@ -28,6 +28,7 @@
 - Text, Markdown, and ANSI output use the engine's built-in writers (#57, #61).
 - `ExtensionFactory::create()` accepts carve-php `MarkupCarve\Carve\Extension\Name` cases, alone or as the `type` of an array config. This adds the `tab_normalize`, `inline_footnotes` and `index` names (#77).
 - A configured table of contents renders through carve-php's standard renderer; a renderer the host registers for the same name wins (#76).
+- Restore the 0.2 documentation home and build versioned 0.1 and 0.2 guides (#68, #71).
 
 ## 0.1.10 - 2026-11-12
 
