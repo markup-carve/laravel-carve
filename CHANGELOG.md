@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-## 0.2.0 - 2026-12-04
+## 0.2.1 - 2026-12-04
+
+First published 0.2 release. 0.2.0 was withdrawn: Packagist had that version number from an old tag.
 
 ### Breaking
 
