@@ -16,7 +16,7 @@ export default defineConfig({
 
   head: [
     ['link', { rel: 'icon', href: `${docsBase}favicon.svg`, type: 'image/svg+xml' }],
-    // The unreleased series must not compete with the released docs in search results.
+    // A versioned build exposes its release label in the page metadata.
     // Marks a versioned build, so the theme styles only the version menu as a switch.
     ...(docsVersionText ? [['meta', { name: 'docs-version', content: docsVersionText }] as [string, Record<string, string>]] : []),
     ...(process.env.VITE_DOCS_SERIES === 'dev' ? [['meta', { name: 'robots', content: 'noindex' }] as [string, Record<string, string>]] : []),
@@ -47,7 +47,7 @@ export default defineConfig({
         text: docsVersionText,
         items: [
           { text: process.env.DOCS_LATEST_LABEL ?? '0.1 (latest)', link: siteUrl(docsLatestBase), target: '_self' },
-          { text: process.env.DOCS_OTHER_LABEL ?? '0.2 (dev)', link: siteUrl(docsOtherBase), target: '_self' },
+          { text: process.env.DOCS_OTHER_LABEL ?? '0.2', link: siteUrl(docsOtherBase), target: '_self' },
         ],
       }] : []),
     ],

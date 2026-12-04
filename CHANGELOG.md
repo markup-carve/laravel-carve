@@ -2,12 +2,15 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-04
+
 ### Breaking
 
-- Port Laravel rendering, parsing, includes, lint, HTML import, formatting, validation, and result metadata to the Carve 0.2 engine (carve-php `main`). Engine imports are `MarkupCarve\Carve\Carve`; 0.1 code paths are gone (#54, #55).
+- Port Laravel rendering, parsing, includes, lint, HTML import, formatting, validation, and result metadata to the Carve 0.2 engine (carve-php 0.2.0). Engine imports are `MarkupCarve\Carve\Carve`; 0.1 code paths are gone (#54, #55).
 - Replace 0.1 safe mode and preset settings with Carve 0.2 raw HTML, URL policy, and profile options (#54).
 - Accept Carve 0.2 extension definitions and providers. Former 0.1 extensions that carve-php 0.2 does not ship fail explicitly (#54).
 - Replace the `heading_levels` extension with the `heading_shift` profile setting; the old name fails with a pointer to the setting (#66).
+- Code blocks use a plain-text fallback when no 0.2 grammar is configured.
 - Remove the 0.1 `ExtensionFactory::TYPE_*` constants; pass a carve-php `Name` case or its string value instead. `TYPE_AUTOLINK` is `Name::Autolink`, `TYPE_CITATIONS` is `Name::Citations`, `TYPE_CODE_CALLOUTS` is `Name::CodeCallouts`, `TYPE_CODE_GROUP` is `Name::CodeGroup`, `TYPE_COLOR_SWATCH` is `Name::ColorSwatch`, `TYPE_DEFAULT_ATTRIBUTES` is `Name::DefaultAttributes`, `TYPE_DETAILS` is `Name::Details`, `TYPE_EXTERNAL_LINKS` is `Name::ExternalLinks`, `TYPE_FENCED_RENDER` is `Name::FencedRender`, `TYPE_GLOSSARY` is `Name::Glossary`, `TYPE_HEADING_NUMBERS` is `Name::HeadingNumbers`, `TYPE_HEADING_PERMALINKS` is `Name::HeadingPermalinks`, `TYPE_HEADING_REFERENCE` is `Name::HeadingReference`, `TYPE_IMG_FENCE` is `Name::ImgFence`, `TYPE_INDEX` is `Name::Index`, `TYPE_INLINE_FOOTNOTES` is `Name::InlineFootnotes`, `TYPE_LIST_TABLE` is `Name::ListTable`, `TYPE_MATH_BLOCK` is `Name::MathBlock`, `TYPE_MERMAID` is `Name::Mermaid`, `TYPE_PLANTUML` is `Name::Plantuml`, `TYPE_SEMANTIC_SPAN` is `Name::SemanticSpan`, `TYPE_SMART_QUOTES` is `Name::SmartQuotes`, `TYPE_SPOILER` is `Name::Spoiler`, `TYPE_TAB_NORMALIZE` is `Name::TabNormalize`, `TYPE_TABLE_OF_CONTENTS` is `Name::TableOfContents`, `TYPE_TABS` is `Name::Tabs`, `TYPE_TOC_PLACEMENT` is `Name::TocPlacement` and `TYPE_WIKILINKS` is `Name::Wikilinks`. `TYPE_HEADING_LEVEL_SHIFT` is the `heading_shift` render option, `TYPE_MENTIONS` is the `social` setting, `TYPE_ADMONITION` and `TYPE_FRONTMATTER` are core 0.2 syntax, and `TYPE_ASCII_HEADING_IDS`, `TYPE_LOWERCASE_HEADING_IDS` and `TYPE_PLUS_BULLET` have no 0.2 name. (#77)
 - PlantUML fence definitions are named `carve.plantuml.plantuml` and `carve.plantuml.puml` instead of `laravel.plantuml.*`; the HTML is unchanged (#77).
 
@@ -25,6 +28,7 @@
 - Text, Markdown, and ANSI output use the engine's built-in writers (#57, #61).
 - `ExtensionFactory::create()` accepts carve-php `MarkupCarve\Carve\Extension\Name` cases, alone or as the `type` of an array config. This adds the `tab_normalize`, `inline_footnotes` and `index` names (#77).
 - A configured table of contents renders through carve-php's standard renderer; a renderer the host registers for the same name wins (#76).
+- Restore the 0.2 documentation home and build versioned 0.1 and 0.2 guides (#68, #71).
 
 ## 0.1.10 - 2026-11-12
 

@@ -21,7 +21,7 @@
     "require": {
         "php": "^8.2",
         "ext-dom": "*",
-        "markup-carve/carve-php": "dev-main#0d2e56c680fffccfc5b9fc12052344b61d36f01e",
+        "markup-carve/carve-php": "^0.2.0",
         "illuminate/contracts": "^11.0 || ^12.0 || ^13.0",
         "illuminate/support": "^11.0 || ^12.0 || ^13.0",
         "illuminate/view": "^11.0 || ^12.0 || ^13.0",
@@ -71,11 +71,5 @@
     },
     "suggest": {
         "symfony/yaml": "Parse YAML frontmatter with RenderedCarve::meta()."
-    },
-    "repositories": [
-        {
-            "type": "vcs",
-            "url": "https://github.com/markup-carve/carve-php"
-        }
-    ]
+    }
 }
