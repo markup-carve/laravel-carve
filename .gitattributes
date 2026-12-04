@@ -19,3 +19,4 @@
 .gitignore export-ignore
 phpstan.neon export-ignore
 phpunit.xml.dist export-ignore
+/.changelog-exempt export-ignore

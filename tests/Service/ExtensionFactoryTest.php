@@ -6,8 +6,11 @@ namespace MarkupCarve\LaravelCarve\Tests\Service;
 
 use InvalidArgumentException;
 use MarkupCarve\Carve\Carve;
+use MarkupCarve\Carve\Extension\Bundle;
 use MarkupCarve\Carve\Extension\Claim;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
+use MarkupCarve\Carve\Extension\Name;
+use MarkupCarve\Carve\Extension\Navigation;
 use MarkupCarve\Carve\Extension\RenderHost;
 use MarkupCarve\Carve\Node;
 use MarkupCarve\LaravelCarve\Service\CarveConverter;
@@ -116,6 +119,16 @@ class ExtensionFactoryTest extends TestCase
         self::assertStringContainsString('href="https://else.test/a" rel="noopener noreferrer nofollow" target="_blank"', $html);
     }
 
+    public function testNameCasesCreateExtensions(): void
+    {
+        self::assertCount(2, $this->factory->create(Name::Tabs));
+        $extensions = $this->factory->create(['type' => Name::ExternalLinks, 'internal_hosts' => ['example.test']]);
+        $html = Carve::render('[inside](https://example.test/a) [outside](https://else.test/a)', ['extensions' => $extensions]);
+        self::assertStringNotContainsString('href="https://example.test/a" target=', $html);
+        self::assertStringContainsString('href="https://else.test/a" rel="noopener noreferrer" target="_blank"', $html);
+        self::assertContains('tab_normalize', ExtensionFactory::types());
+    }
+
     public function testTabsAriaMode(): void
     {
         $extensions = $this->factory->create(['type' => 'tabs', 'mode' => 'aria']);
@@ -131,7 +144,7 @@ class ExtensionFactoryTest extends TestCase
         self::assertInstanceOf(ExtensionDefinition::class, $extensions[0]);
         self::assertInstanceOf(ExtensionDefinition::class, $extensions[1]);
         self::assertSame(
-            ['laravel.plantuml.plantuml', 'laravel.plantuml.puml'],
+            ['carve.plantuml.plantuml', 'carve.plantuml.puml'],
             [$extensions[0]->name, $extensions[1]->name],
         );
     }
@@ -190,9 +203,59 @@ class ExtensionFactoryTest extends TestCase
         );
         self::assertStringContainsString(
             'class="toc"',
-            $render(['type' => 'table_of_contents', 'max_level' => 2], "# One\n\n## Two\n"),
+            (new CarveConverter(['extensions' => $this->factory->create(['type' => 'table_of_contents', 'max_level' => 2])]))
+                ->toHtml("# One\n\n## Two\n"),
         );
         self::assertStringContainsString('<img', $render('img_fence', "```img\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n```\n"));
+    }
+
+    public function testTableOfContentsUsesStandardRenderer(): void
+    {
+        $converter = new CarveConverter(['extensions' => $this->factory->create('table_of_contents')]);
+        $result = $converter->render("= A\n\n== B\n");
+
+        self::assertStringContainsString('<nav', $result->html);
+        self::assertStringContainsString('<a href="#B">B</a>', $result->html);
+        self::assertNotContains('extension-fallback-rendered', array_column($result->warnings, 'rule'));
+    }
+
+    public function testTocPlacementUsesStandardRenderer(): void
+    {
+        $converter = new CarveConverter(['extensions' => $this->factory->create('toc_placement')]);
+        $result = $converter->render("Intro.\n\n::: toc\n:::\n\n= A\n\n== B\n");
+
+        self::assertStringContainsString('<nav', $result->html);
+        self::assertStringContainsString('<a href="#B">B</a>', $result->html);
+        self::assertNotContains('extension-fallback-rendered', array_column($result->warnings, 'rule'));
+    }
+
+    public function testTocDefinitionsInsideAProviderUseStandardRenderers(): void
+    {
+        $definitions = [
+            Navigation::tableOfContents(),
+            Navigation::tocPlacement(),
+        ];
+        $converter = new CarveConverter(['extensions' => [new Bundle($definitions)]]);
+        $result = $converter->render("Intro.\n\n::: toc\n:::\n\n= A\n\n== B\n");
+
+        self::assertSame(2, substr_count($result->html, '<nav'));
+        self::assertNotContains('extension-fallback-rendered', array_column($result->warnings, 'rule'));
+    }
+
+    public function testHostRendererOverridesStandardTocRenderer(): void
+    {
+        $converter = new CarveConverter([
+            'extensions' => [
+                ...$this->factory->create('table_of_contents'),
+                ...$this->factory->create('toc_placement'),
+            ],
+            'renderers' => ['carve.toc' => static fn (): string => '<nav class="host-toc">custom</nav>'],
+        ]);
+        $result = $converter->render("::: toc\n:::\n\n= A\n\n== B\n");
+
+        self::assertStringContainsString('<nav class="host-toc">custom</nav>', $result->html);
+        self::assertStringContainsString('<nav class="toc"', $result->html);
+        self::assertNotContains('extension-fallback-rendered', array_column($result->warnings, 'rule'));
     }
 
     public function testNamedTypeOptionsAreChecked(): void
