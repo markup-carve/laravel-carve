@@ -1,6 +1,6 @@
 # Laravel Carve 0.2 migration
 
-Carve 0.2 uses the published carve-php 0.2 engine. Install with `composer require markup-carve/laravel-carve:^0.2`. The package needs PHP 8.2, DOM, and Laravel 12 or 13.
+Carve 0.2 uses the published carve-php 0.2 engine. Install with `composer require markup-carve/laravel-carve:^0.2`. The package needs PHP 8.2, DOM, and Laravel 11, 12, or 13.
 
 ## Source documents
 
