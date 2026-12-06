@@ -4,6 +4,8 @@
 [![PHP](https://img.shields.io/packagist/php-v/markup-carve/laravel-carve)](https://packagist.org/packages/markup-carve/laravel-carve)
 [![PHPStan](https://img.shields.io/badge/PHPStan-level%209-brightgreen.svg)](https://phpstan.org/)
 [![License](https://img.shields.io/packagist/l/markup-carve/laravel-carve)](LICENSE)
+[![Packagist](https://img.shields.io/packagist/v/markup-carve/laravel-carve)](https://packagist.org/packages/markup-carve/laravel-carve)
+[![Downloads](https://img.shields.io/packagist/dt/markup-carve/laravel-carve)](https://packagist.org/packages/markup-carve/laravel-carve)
 
 Laravel Carve gives Laravel developers Carve rendering, validation, imports, casts, and caching. See the [Laravel Carve documentation](https://markup-carve.github.io/laravel-carve/) for guides and options.
 
