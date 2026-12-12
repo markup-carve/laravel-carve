@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MarkupCarve\LaravelCarve\Tiptap;
 
+use Closure;
 use InvalidArgumentException;
 use MarkupCarve\Carve\ProseMirror\IgnoredAttribute;
 use MarkupCarve\Carve\ProseMirror\MappingEntry;
@@ -179,8 +180,31 @@ class TiptapConverter
         if ($entry instanceof MappingEntry) {
             return $entry;
         }
-        if (!is_array($entry) || !is_string($entry['as'] ?? null)) {
-            throw new InvalidArgumentException('Tiptap mapping entries need a placement.');
+        if (!is_array($entry)) {
+            throw new InvalidArgumentException('Tiptap mapping entries must be maps.');
+        }
+        $ignored = $entry['ignoredAttributes'] ?? [];
+        if (!is_array($ignored) || !array_is_list($ignored)) {
+            throw new InvalidArgumentException('Tiptap ignored attributes must be a list.');
+        }
+        foreach ($ignored as $attribute) {
+            if (!is_string($attribute)) {
+                throw new InvalidArgumentException('Tiptap ignored attributes must be strings.');
+            }
+        }
+        $carve = ($entry['carve'] ?? false) === true;
+        $marks = ($entry['marks'] ?? false) === true;
+        $toTree = $entry['toTree'] ?? null;
+        $fromTree = $entry['fromTree'] ?? null;
+        if ($toTree instanceof Closure || $fromTree instanceof Closure) {
+            if (($toTree !== null && !$toTree instanceof Closure) || ($fromTree !== null && !$fromTree instanceof Closure)) {
+                throw new InvalidArgumentException('Tiptap mapping callbacks must be closures.');
+            }
+
+            return MappingEntry::custom($toTree, $fromTree, $carve, $marks, $ignored);
+        }
+        if (!is_string($entry['as'] ?? null)) {
+            throw new InvalidArgumentException('Tiptap mapping entries need a placement or callbacks.');
         }
         $placement = Placement::tryFrom($entry['as']);
         $class = $entry['class'] ?? '';
@@ -194,6 +218,6 @@ class TiptapConverter
             }
         }
 
-        return MappingEntry::declared($placement, $class, array_values($attributes), ($entry['content'] ?? false) === true);
+        return MappingEntry::declared($placement, $class, array_values($attributes), ($entry['content'] ?? false) === true, $carve, $marks, $ignored);
     }
 }

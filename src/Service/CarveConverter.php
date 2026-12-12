@@ -7,10 +7,16 @@ namespace MarkupCarve\LaravelCarve\Service;
 use Composer\InstalledVersions;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use InvalidArgumentException;
+use MarkupCarve\Carve\Ast\BlockContent;
 use MarkupCarve\Carve\Ast\Node as TypedNode;
+use MarkupCarve\Carve\Ast\Node\AbbreviationDef;
+use MarkupCarve\Carve\Ast\Node\CitationDefinition;
 use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Ast\Node\Footnote;
 use MarkupCarve\Carve\Ast\Node\Frontmatter;
 use MarkupCarve\Carve\Ast\Node\Heading;
+use MarkupCarve\Carve\Ast\Node\LinkReferenceDefinition;
+use MarkupCarve\Carve\Ast\Node\SnippetDefinition;
 use MarkupCarve\Carve\Ast\Node\Text;
 use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Carve;
@@ -351,7 +357,10 @@ class CarveConverter implements CarveConverterInterface
         // Render the heading with the engine so every inline form follows the
         // active profile and URL policy. A one-heading root avoids rescanning
         // the rest of the document for each TOC entry.
-        $single = new Document([$heading], $tree->astVersion);
+        $definitions = array_values(array_filter($tree->children, static fn (BlockContent $node): bool => $node instanceof LinkReferenceDefinition || $node instanceof Footnote
+            || $node instanceof AbbreviationDef || $node instanceof CitationDefinition
+            || $node instanceof SnippetDefinition));
+        $single = $tree->withChildren([$heading, ...$definitions]);
         $options = $this->options;
         $options['sections'] = false;
         // A shifted level above 6 renders as a div, which the match below would miss.
