@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace MarkupCarve\LaravelCarve\Tests;
 
 use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Ast\Value\IncludeNodeOptions;
+use MarkupCarve\Carve\Include\IncludeFailure;
 use MarkupCarve\Carve\Include\IncludeRequest;
 use MarkupCarve\Carve\Include\IncludeResponse;
 use MarkupCarve\LaravelCarve\Service\CarveConverter;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
+use MarkupCarve\LaravelCarve\Service\HostOptions;
 use MarkupCarve\LaravelCarve\Tiptap\TiptapConverter;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -32,6 +35,24 @@ final class Engine021Test extends TestCase
         $converter = new CarveConverter(['includes' => ['resolver' => $resolver]]);
 
         self::assertSame('<p>First</p>', $converter->toHtml('{{ page.crv }}'));
+    }
+
+    #[Test]
+    public function testLegacyIncludeAdapterPreservesOptionsAndFailure(): void
+    {
+        $seen = null;
+        $resolver = static function (array $request) use (&$seen): array {
+            $seen = $request;
+
+            return ['error' => 'size-exceeded', 'id' => 'page.crv'];
+        };
+        $options = (new HostOptions(['includes' => ['resolver' => $resolver]]))->render();
+        $request = new IncludeRequest('page.crv', 100, new IncludeNodeOptions(lines: '2-3', code: true));
+        $answer = ($options->includes->resolver)($request);
+
+        self::assertSame(['lines' => '2-3', 'code' => true], $seen['options']);
+        self::assertSame(IncludeFailure::SizeExceeded, $answer->failure);
+        self::assertSame('page.crv', $answer->id);
     }
 
     #[Test]

@@ -13,6 +13,7 @@ use MarkupCarve\Carve\Extension\NodeRenderer;
 use MarkupCarve\Carve\Extension\Output\OutputNode;
 use MarkupCarve\Carve\Extension\Output\Raw;
 use MarkupCarve\Carve\Extension\TrustedRawRenderer;
+use MarkupCarve\Carve\Include\IncludeFailure;
 use MarkupCarve\Carve\Include\IncludeRequest;
 use MarkupCarve\Carve\Include\IncludeResolver;
 use MarkupCarve\Carve\Include\IncludeResponse;
@@ -184,9 +185,24 @@ final readonly class HostOptions
             if (!$type instanceof ReflectionNamedType || $type->getName() !== IncludeRequest::class) {
                 $legacy = $resolver;
                 $resolver = static function (IncludeRequest $request) use ($legacy): IncludeResponse {
+                    $options = [];
+                    $fields = [
+                        'lines' => $request->options?->lines,
+                        'region' => $request->options?->region,
+                        'rows' => $request->options?->rows,
+                        'cols' => $request->options?->cols,
+                        'shift' => $request->options?->shift,
+                        'code' => $request->options?->code,
+                    ];
+                    foreach ($fields as $key => $option) {
+                        if ($option !== null) {
+                            $options[$key] = $option;
+                        }
+                    }
                     $result = $legacy([
 
                         'path' => $request->path,
+                        'options' => $options,
                         'budget' => $request->budget,
                         'section' => $request->section,
                         'from' => $request->from,
@@ -196,11 +212,15 @@ final readonly class HostOptions
                     }
                     $text = $result['text'] ?? null;
                     $id = $result['id'] ?? null;
+                    $error = $result['error'] ?? null;
                     if (($text !== null && !is_string($text)) || ($id !== null && !is_string($id))) {
                         throw new InvalidArgumentException('Carve include resolver text and id must be strings.');
                     }
+                    if ($error !== null && (!is_string($error) || IncludeFailure::tryFrom($error) === null)) {
+                        throw new InvalidArgumentException('Carve include resolver returned an unknown failure.');
+                    }
 
-                    return new IncludeResponse($text, $id);
+                    return new IncludeResponse($text, $id, $error === null ? null : IncludeFailure::from($error));
                 };
             }
         }
