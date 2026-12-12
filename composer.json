@@ -21,7 +21,7 @@
     "require": {
         "php": "^8.2",
         "ext-dom": "*",
-        "markup-carve/carve-php": "dev-release/0.2.1-cut#ad9548152e68e08e8567e43e5caf3622af3c4c5a as 0.2.1",
+        "markup-carve/carve-php": "dev-main#ad9548152e68e08e8567e43e5caf3622af3c4c5a as 0.2.1",
         "illuminate/contracts": "^11.0 || ^12.0 || ^13.0",
         "illuminate/support": "^11.0 || ^12.0 || ^13.0",
         "illuminate/view": "^11.0 || ^12.0 || ^13.0",
