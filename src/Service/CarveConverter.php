@@ -8,11 +8,30 @@ use Composer\InstalledVersions;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use InvalidArgumentException;
 use MarkupCarve\Carve\Carve;
+use MarkupCarve\Carve\Ast\Node as TypedNode;
+use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Ast\Node\Frontmatter;
+use MarkupCarve\Carve\Ast\Node\Heading;
+use MarkupCarve\Carve\Ast\Node\Text;
+use MarkupCarve\Carve\Ast\NodeWalker;
+use MarkupCarve\Carve\Ast\Value\JsonValue;
+use MarkupCarve\Carve\Option\HeadingIds;
+use MarkupCarve\Carve\Option\Includes;
+use MarkupCarve\Carve\Option\Labels;
+use MarkupCarve\Carve\Option\OptionDefault;
+use MarkupCarve\Carve\Option\RenderMode;
+use MarkupCarve\Carve\Option\RenderProfile;
+use MarkupCarve\Carve\Option\Renderers;
+use MarkupCarve\Carve\Option\SoftBreak;
+use MarkupCarve\Carve\Option\Social;
+use MarkupCarve\Carve\Option\StandardRenderer;
+use MarkupCarve\Carve\Option\UrlPolicy;
+use MarkupCarve\Carve\Options;
 use MarkupCarve\Carve\Extension\Bundle;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
 use MarkupCarve\Carve\Include\FileResolver;
-use MarkupCarve\Carve\Node;
+use MarkupCarve\Carve\Include\IncludeDependency;
 use MarkupCarve\Carve\Output\OutputWriter;
 use MarkupCarve\Carve\Output\WriterRegistry;
 use MarkupCarve\LaravelCarve\RenderedCarve;
@@ -138,6 +157,123 @@ class CarveConverter implements CarveConverterInterface
         return $options;
     }
 
+    /**
+     * Convert the host's named profile settings at the engine boundary.
+     *
+     * @param array<string, scalar|object|array<array-key, scalar|object|array<array-key, scalar|object|null>|null>|null> $options
+     */
+    private function typedOptions(array $options): Options
+    {
+        $profile = $options['profile'] ?? 'full';
+        $mode = $options['mode'] ?? 'interactive';
+        $headingIds = $options['headingIds'] ?? 'keep-case';
+        $softBreak = $options['softBreak'] ?? 'newline';
+        if (!is_string($profile) || !is_string($mode) || !is_string($headingIds) || !is_string($softBreak)) {
+            throw new InvalidArgumentException('Carve profile values must be strings.');
+        }
+        $rawHtml = $options['rawHtml'] ?? false;
+        $smartTypography = $options['smartTypography'] ?? true;
+        $sourceLines = $options['sourceLines'] ?? false;
+        $sections = $options['sections'] ?? true;
+        $strictLosses = $options['strictLosses'] ?? false;
+        $roundtrip = $options['roundtrip'] ?? false;
+        if (!is_bool($rawHtml) || !is_bool($smartTypography) || !is_bool($sourceLines)
+            || !is_bool($sections) || !is_bool($strictLosses) || !is_bool($roundtrip)) {
+            throw new InvalidArgumentException('Carve rendering flags must be booleans.');
+        }
+        $headingShift = $options['headingShift'] ?? OptionDefault::Unset;
+        if (!is_int($headingShift) && $headingShift !== OptionDefault::Unset) {
+            throw new InvalidArgumentException('Carve headingShift must be an integer.');
+        }
+        $symbols = $options['symbols'] ?? [];
+        if (!is_array($symbols)) {
+            throw new InvalidArgumentException('Carve symbols must be a map.');
+        }
+        $validSymbols = [];
+        foreach ($symbols as $key => $value) {
+            if (!is_string($key) || !is_string($value)) {
+                throw new InvalidArgumentException('Carve symbols must map strings to strings.');
+            }
+            $validSymbols[$key] = $value;
+        }
+        $extensions = $options['extensions'] ?? [];
+        if (!is_array($extensions) || !array_is_list($extensions)) {
+            throw new InvalidArgumentException('Carve extensions must be a list.');
+        }
+        $validExtensions = [];
+        foreach ($extensions as $extension) {
+            if (!$extension instanceof ExtensionDefinition && !$extension instanceof ExtensionProvider) {
+                throw new InvalidArgumentException('Carve extensions must be definitions or providers.');
+            }
+            $validExtensions[] = $extension;
+        }
+        $includes = $options['includes'] ?? null;
+        $renderers = $options['renderers'] ?? [];
+        $urlPolicy = $options['urlPolicy'] ?? [];
+        $labels = $options['labels'] ?? [];
+        $social = $options['social'] ?? null;
+        if (($includes !== null && !is_array($includes)) || !is_array($renderers)
+            || !is_array($urlPolicy) || !is_array($labels) || ($social !== null && !is_array($social))) {
+            throw new InvalidArgumentException('Carve option maps must be arrays.');
+        }
+
+        return new Options(
+            profile: RenderProfile::from($profile),
+            mode: RenderMode::from($mode),
+            rawHtml: $rawHtml,
+            smartTypography: $smartTypography,
+            sourceLines: $sourceLines,
+            sections: $sections,
+            strictLosses: $strictLosses,
+            roundtrip: $roundtrip,
+            headingIds: HeadingIds::from($headingIds),
+            headingShift: $headingShift,
+            softBreak: SoftBreak::from($softBreak),
+            symbols: $validSymbols,
+            extensions: $validExtensions,
+            includes: $this->typedIncludes($includes),
+            renderers: $this->typedRenderers($renderers),
+            urlPolicy: $this->typedUrlPolicy($urlPolicy),
+            labels: $this->typedLabels($labels),
+            social: $this->typedSocial($social),
+        );
+    }
+
+    private function typedIncludes(?array $config): ?Includes
+    {
+        return $config === null ? null : new Includes(...$config);
+    }
+
+    private function typedRenderers(array $config): Renderers
+    {
+        $renderers = [];
+        foreach ($config as $name => $renderer) {
+            $renderers[$name] = $renderer === 'standard' ? new StandardRenderer() : $renderer;
+        }
+        return new Renderers($renderers);
+    }
+
+    private function typedUrlPolicy(array $config): UrlPolicy
+    {
+        return new UrlPolicy(...$config);
+    }
+
+    private function typedLabels(array $config): Labels
+    {
+        return new Labels(...$config);
+    }
+
+    private function typedSocial(?array $config): ?Social
+    {
+        if ($config === null || $config === []) {
+            return null;
+        }
+        if (array_key_exists('context', $config) && !$config['context'] instanceof JsonValue) {
+            $config['context'] = new JsonValue(json_encode($config['context'], JSON_THROW_ON_ERROR));
+        }
+        return new Social(...$config);
+    }
+
     public function registerWriter(OutputWriter $writer): void
     {
         $this->writers->register($writer);
@@ -170,7 +306,7 @@ class CarveConverter implements CarveConverterInterface
         if ($cached instanceof RenderedCarve) {
             return $cached;
         }
-        $result = Carve::renderWithDocumentTransforms($carve, self::transforms($this->options), self::withTocRenderers($this->options));
+        $result = Carve::renderWithDocumentTransforms($carve, self::transforms($this->options), $this->typedOptions(self::withTocRenderers($this->options)));
         [$toc, $frontmatter] = $this->metadata(Carve::parse($carve, $this->parseOptions()));
         $rendered = new RenderedCarve(
             $carve,
@@ -215,7 +351,7 @@ class CarveConverter implements CarveConverterInterface
             return $cached['rendered'];
         }
 
-        $result = Carve::renderWithDocumentTransforms($source, self::transforms($options), self::withTocRenderers($options));
+        $result = Carve::renderWithDocumentTransforms($source, self::transforms($options), $this->typedOptions(self::withTocRenderers($options)));
         $parseOptions = $this->parseOptions($options);
         $tree = Carve::parse($source, $parseOptions);
         $entries = $this->includeRoot === null || isset($this->options['includes'])
@@ -223,8 +359,8 @@ class CarveConverter implements CarveConverterInterface
         $dependencies = [];
         $targets = [];
         foreach ($entries as $entry) {
-            $identity = $entry['file'] ?? $entry['path'];
-            $dependencies[] = ['path' => $this->containedIdentity($identity), 'resolved' => $entry['read']];
+            $identity = $entry->file ?? $entry->path;
+            $dependencies[] = ['path' => $this->containedIdentity($identity), 'resolved' => $entry->read];
             $targets[] = $this->dependencyPath($entry, $realPath);
         }
         $warnings = $this->warnings($result->diagnostics, $source, $realPath);
@@ -287,85 +423,78 @@ class CarveConverter implements CarveConverterInterface
      *
      * @param array<string, mixed>|null $options
      *
-     * @return array<string, mixed>
+     * @return \MarkupCarve\Carve\Options
      */
-    private function parseOptions(?array $options = null): array
+    private function parseOptions(?array $options = null): Options
     {
         $options ??= $this->options;
-
-        return array_intersect_key($options, array_flip([
-            'includes', 'extensions', 'headingIds',
-        ]));
+        $headingIds = $options['headingIds'] ?? 'keep-case';
+        if (!is_string($headingIds)) {
+            throw new InvalidArgumentException('Carve headingIds must be a string.');
+        }
+        return new Options(
+            includes: $this->typedIncludes($options['includes'] ?? null),
+            extensions: $options['extensions'] ?? [],
+            headingIds: HeadingIds::from($headingIds),
+        );
     }
 
     /**
      * @return array{list<array{level: int, text: string, html: string, id: string}>, array{format: string, content: string}|null}
      */
-    private function metadata(Node $tree): array
+    private function metadata(Document $tree): array
     {
         $toc = [];
         $frontmatter = null;
         $shift = $this->options['headingShift'] ?? 0;
         $shift = is_int($shift) ? $shift : 0;
-        $stack = [$tree];
-        while ($stack !== []) {
-            $node = array_pop($stack);
-            if ($node->type === 'heading') {
+        foreach ((new NodeWalker($tree))->walk() as $node) {
+            if ($node instanceof Heading) {
                 $text = $this->nodeText($node);
-                $level = $node->f['level'] ?? 1;
-                $id = $node->f['generatedId'] ?? '';
+                $level = $node->level;
+                $id = $node->generatedId ?? '';
                 $toc[] = [
 
                     // The page renders the shifted level (C2-H-208), so the TOC reports it.
-                    'level' => (is_int($level) ? $level : 1) + $shift,
+                    'level' => $level + $shift,
                     'text' => $text,
                     'html' => $this->headingHtml($tree, $node, $text),
-                    'id' => is_string($id) ? $id : '',
+                    'id' => $id,
                 ];
-            } elseif ($node->type === 'frontmatter') {
-                $format = $node->f['format'] ?? '';
-                $content = $node->f['value'] ?? '';
+            } elseif ($node instanceof Frontmatter) {
                 $frontmatter = [
-
-                    'format' => is_string($format) ? $format : '',
-                    'content' => is_string($content) ? $content : '',
+                    'format' => $node->format,
+                    'content' => $node->value,
                 ];
-            }
-            foreach (array_reverse($node->children ?? []) as $child) {
-                $stack[] = $child;
             }
         }
 
         return [$toc, $frontmatter];
     }
 
-    private function nodeText(Node $node): string
+    private function nodeText(TypedNode $node): string
     {
-        if ($node->type === 'text') {
-            $value = $node->f['value'] ?? '';
-
-            return is_string($value) ? $value : '';
-        }
         $text = '';
-        foreach ($node->children ?? [] as $child) {
-            $text .= $this->nodeText($child);
+        foreach ((new NodeWalker($node))->walk() as $child) {
+            if ($child instanceof Text) {
+                $text .= $child->value;
+            }
         }
 
         return $text;
     }
 
-    private function headingHtml(Node $tree, Node $heading, string $fallback): string
+    private function headingHtml(Document $tree, Heading $heading, string $fallback): string
     {
         // Render the heading with the engine so every inline form follows the
         // active profile and URL policy. A one-heading root avoids rescanning
         // the rest of the document for each TOC entry.
-        $single = clone $tree;
-        $single->children = [$heading];
+        $single = new Document([$heading], $tree->astVersion);
         $options = $this->options;
         $options['sections'] = false;
         // A shifted level above 6 renders as a div, which the match below would miss.
         unset($options['headingShift']);
-        $html = Carve::render($single, $options);
+        $html = Carve::render($single, $this->typedOptions($options));
         if (preg_match('~<h[1-6](?:\\s[^>]*)?>(.*?)</h[1-6]>~s', $html, $match) === 1) {
             return $match[1];
         }
@@ -374,24 +503,24 @@ class CarveConverter implements CarveConverterInterface
     }
 
     /**
-     * @param array{path: string, from: string|null, file: string|null, read: bool} $entry
+     * @param \MarkupCarve\Carve\Include\IncludeDependency $entry
      * @param string $file
      */
-    private function dependencyPath(array $entry, string $file): string
+    private function dependencyPath(IncludeDependency $entry, string $file): string
     {
         if ($this->includeRoot === null) {
             return '';
         }
-        if (is_string($entry['file'] ?? null)) {
-            return rtrim($this->includeRoot, '/') . '/' . $entry['file'];
+        if ($entry->file !== null) {
+            return rtrim($this->includeRoot, '/') . '/' . $entry->file;
         }
-        if (str_starts_with($entry['path'], '/')) {
-            return $entry['path'];
+        if (str_starts_with($entry->path, '/')) {
+            return $entry->path;
         }
-        $from = is_string($entry['from'] ?? null) ? $entry['from'] : $file;
+        $from = $entry->from ?? $file;
         $base = str_starts_with($from, '/') ? dirname($from) : rtrim($this->includeRoot, '/') . '/' . dirname($from);
 
-        return $base . '/' . $entry['path'];
+        return $base . '/' . $entry->path;
     }
 
     /**
@@ -463,14 +592,14 @@ class CarveConverter implements CarveConverterInterface
                     }
                 }
             }
-            $offset = max(0, $diagnostic->startOffset);
+            $offset = max(0, $diagnostic->range?->startOffset ?? 0);
             $prefix = substr($warningSource, 0, $offset);
             $line = substr_count($prefix, "\n") + 1;
             $previous = strrpos($prefix, "\n");
             $column = $offset - ($previous === false ? -1 : $previous);
             $warnings[] = [
 
-                'rule' => $diagnostic->code,
+                'rule' => $diagnostic->code->value,
                 'message' => $diagnostic->message,
                 'file' => $identity,
                 'line' => $line,
@@ -523,17 +652,19 @@ class CarveConverter implements CarveConverterInterface
         $tree = Carve::parse($source, $this->parseOptions($options));
 
         $writerOptions = $target === $format && !in_array($target, ['markdown', 'plain', 'ansi'], true)
-            ? $options
-            : array_intersect_key($options, array_flip(array_merge(
-                ['smartTypography', 'strictLosses', 'urlPolicy'],
-                // C2-H-209: the Markdown export reads headingShift; plain text and ANSI refuse it.
-                $target === 'markdown' ? ['headingShift'] : [],
-            )));
+            ? $this->typedOptions($options)
+            : new Options(
+                smartTypography: $options['smartTypography'] ?? true,
+                strictLosses: $options['strictLosses'] ?? false,
+                urlPolicy: $this->typedUrlPolicy($options['urlPolicy'] ?? []),
+                // C2-H-209: only Markdown export reads headingShift.
+                headingShift: $target === 'markdown' ? ($options['headingShift'] ?? 0) : OptionDefault::Unset,
+            );
 
         return Carve::writeTo($target, $tree, $writerOptions, $this->writers);
     }
 
-    public function parse(string $carve): Node
+    public function parse(string $carve): Document
     {
         return Carve::parse($carve, $this->parseOptions());
     }

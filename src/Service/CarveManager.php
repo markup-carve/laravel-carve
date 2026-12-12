@@ -8,7 +8,11 @@ use Closure;
 use InvalidArgumentException;
 use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\Include\FileResolver;
-use MarkupCarve\Carve\Node;
+use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Option\ImportFormat;
+use MarkupCarve\Carve\Option\Includes;
+use MarkupCarve\Carve\Option\PhpImport;
+use MarkupCarve\Carve\Options;
 use MarkupCarve\LaravelCarve\RenderedCarve;
 
 class CarveManager
@@ -177,7 +181,7 @@ class CarveManager
         return new RenderedCarve($source, $report['value'], warnings: $report['warnings'], dependencies: $report['dependencies'], suppressedWarnings: $report['suppressedWarnings']);
     }
 
-    public function parse(string $source, ?string $converter = null): Node
+    public function parse(string $source, ?string $converter = null): Document
     {
         return $this->getConverter($converter)->parse($source);
     }
@@ -195,12 +199,12 @@ class CarveManager
             throw new InvalidArgumentException(sprintf('Markdown flavor must be "markdown" or "gfm", not "%s".', $flavor));
         }
 
-        return Carve::importDocument($source, ['from' => $flavor])->source;
+        return Carve::importDocument($source, host: new PhpImport(ImportFormat::from($flavor)))->source;
     }
 
     public function fromHtml(string $source): string
     {
-        return Carve::importDocument($source, ['from' => 'html'])->source;
+        return Carve::importDocument($source, host: new PhpImport(ImportFormat::Html))->source;
     }
 
     /**
@@ -208,7 +212,7 @@ class CarveManager
      */
     public function format(string $source, bool $alignTables = false): string
     {
-        return Carve::format($source, ['alignTables' => $alignTables]);
+        return Carve::format($source, new Options(alignTables: $alignTables));
     }
 
     /**
@@ -219,13 +223,9 @@ class CarveManager
      */
     public function lint(string $source, ?string $includeRoot = null, ?string $sourcePath = null): array
     {
-        $options = $includeRoot === null ? [] : [
-
-            'includes' => [
-                'resolver' => FileResolver::forRoot($includeRoot),
-                'file' => $sourcePath,
-            ],
-        ];
+        $options = $includeRoot === null ? new Options() : new Options(
+            includes: new Includes(FileResolver::forRoot($includeRoot), $sourcePath),
+        );
 
         return array_values(Carve::lint($source, $options));
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MarkupCarve\LaravelCarve\Tiptap;
 
+use MarkupCarve\Carve\ProseMirror\IgnoredAttribute;
 use MarkupCarve\Carve\ProseMirror\ProseMirrorRenderer;
 use MarkupCarve\Carve\ProseMirror\ProseMirrorToCarve;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
@@ -70,7 +71,12 @@ class TiptapConverter
         $bridge = $this->bridge();
         $source = $bridge->convert(CarveDocument::from($document)->toArray());
 
-        return [$source, $bridge->ignoredAttributes()];
+        return [$source, array_map(static fn (IgnoredAttribute $entry): array => [
+            'path' => $entry->path,
+            'type' => $entry->nodeType,
+            'attribute' => $entry->attribute,
+            'value' => json_decode($entry->value->json, true, 512, JSON_THROW_ON_ERROR),
+        ], $bridge->ignoredAttributes())];
     }
 
     /**
@@ -128,11 +134,11 @@ class TiptapConverter
 
     private function bridge(): ProseMirrorToCarve
     {
-        return new ProseMirrorToCarve(['mapping' => $this->mapping]);
+        return new ProseMirrorToCarve($this->mapping);
     }
 
     private function renderer(): ProseMirrorRenderer
     {
-        return new ProseMirrorRenderer(['mapping' => $this->mapping]);
+        return new ProseMirrorRenderer($this->mapping);
     }
 }

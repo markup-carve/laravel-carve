@@ -66,13 +66,13 @@ class LintCommand extends Command
                         }
                     }
                 }
-                $before = substr($warningSource, 0, max(0, $warning->startOffset));
+                $before = substr($warningSource, 0, max(0, $warning->range?->startOffset ?? 0));
                 $line = substr_count($before, "\n") + 1;
                 $lastBreak = strrpos($before, "\n");
                 $column = strlen($before) - ($lastBreak === false ? -1 : $lastBreak);
                 // A file that is both linted and included by another one would report twice.
-                $rows["{$location}:{$line}:{$column}\0{$warning->code}\0{$warning->message}"] =
-                    ["{$location}:{$line}:{$column}", $warning->code, $warning->message];
+                $rows["{$location}:{$line}:{$column}\0{$warning->code->value}\0{$warning->message}"] =
+                    ["{$location}:{$line}:{$column}", $warning->code->value, $warning->message];
             }
         }
 
