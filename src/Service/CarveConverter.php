@@ -316,6 +316,9 @@ class CarveConverter implements CarveConverterInterface
         $frontmatter = null;
         $shift = $this->options['headingShift'] ?? 0;
         $shift = is_int($shift) ? $shift : 0;
+        $definitions = array_values(array_filter($tree->children, static fn (BlockContent $node): bool => $node instanceof LinkReferenceDefinition || $node instanceof Footnote
+            || $node instanceof AbbreviationDef || $node instanceof CitationDefinition
+            || $node instanceof SnippetDefinition));
         foreach ((new NodeWalker($tree))->walk() as $node) {
             if ($node instanceof Heading) {
                 $text = $this->nodeText($node);
@@ -326,7 +329,7 @@ class CarveConverter implements CarveConverterInterface
                     // The page renders the shifted level (C2-H-208), so the TOC reports it.
                     'level' => $level + $shift,
                     'text' => $text,
-                    'html' => $this->headingHtml($tree, $node, $text),
+                    'html' => $this->headingHtml($tree, $definitions, $node, $text),
                     'id' => $id,
                 ];
             } elseif ($node instanceof Frontmatter) {
@@ -352,14 +355,14 @@ class CarveConverter implements CarveConverterInterface
         return $text;
     }
 
-    private function headingHtml(Document $tree, Heading $heading, string $fallback): string
+    /**
+     * @param list<BlockContent> $definitions
+     */
+    private function headingHtml(Document $tree, array $definitions, Heading $heading, string $fallback): string
     {
         // Render the heading with the engine so every inline form follows the
         // active profile and URL policy. A one-heading root avoids rescanning
         // the rest of the document for each TOC entry.
-        $definitions = array_values(array_filter($tree->children, static fn (BlockContent $node): bool => $node instanceof LinkReferenceDefinition || $node instanceof Footnote
-            || $node instanceof AbbreviationDef || $node instanceof CitationDefinition
-            || $node instanceof SnippetDefinition));
         $single = $tree->withChildren([$heading, ...$definitions]);
         $options = $this->options;
         $options['sections'] = false;
