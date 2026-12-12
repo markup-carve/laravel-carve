@@ -71,12 +71,18 @@ class TiptapConverter
         $bridge = $this->bridge();
         $source = $bridge->convert(CarveDocument::from($document)->toArray());
 
-        return [$source, array_map(static fn (IgnoredAttribute $entry): array => [
-            'path' => $entry->path,
-            'type' => $entry->nodeType,
-            'attribute' => $entry->attribute,
-            'value' => json_decode($entry->value->json, true, 512, JSON_THROW_ON_ERROR),
-        ], $bridge->ignoredAttributes())];
+        return [
+            $source,
+            array_map(
+                static fn (IgnoredAttribute $entry): array => [
+                    'path' => $entry->path,
+                    'type' => $entry->nodeType,
+                    'attribute' => $entry->attribute,
+                    'value' => json_decode($entry->value->json, true, 512, JSON_THROW_ON_ERROR),
+                ],
+                $bridge->ignoredAttributes(),
+            ),
+        ];
     }
 
     /**

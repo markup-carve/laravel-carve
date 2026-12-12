@@ -66,7 +66,7 @@ class LintCommand extends Command
                         }
                     }
                 }
-                $before = substr($warningSource, 0, max(0, $warning->range?->startOffset ?? 0));
+                $before = substr($warningSource, 0, max(0, $warning->range === null ? 0 : $warning->range->startOffset));
                 $line = substr_count($before, "\n") + 1;
                 $lastBreak = strrpos($before, "\n");
                 $column = strlen($before) - ($lastBreak === false ? -1 : $lastBreak);

@@ -6,9 +6,9 @@ namespace MarkupCarve\LaravelCarve\Service;
 
 use Closure;
 use InvalidArgumentException;
+use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\Include\FileResolver;
-use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Option\ImportFormat;
 use MarkupCarve\Carve\Option\Includes;
 use MarkupCarve\Carve\Option\PhpImport;

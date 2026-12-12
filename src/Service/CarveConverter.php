@@ -7,31 +7,19 @@ namespace MarkupCarve\LaravelCarve\Service;
 use Composer\InstalledVersions;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use InvalidArgumentException;
-use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\Ast\Node as TypedNode;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\Node\Frontmatter;
 use MarkupCarve\Carve\Ast\Node\Heading;
 use MarkupCarve\Carve\Ast\Node\Text;
 use MarkupCarve\Carve\Ast\NodeWalker;
-use MarkupCarve\Carve\Ast\Value\JsonValue;
-use MarkupCarve\Carve\Option\HeadingIds;
-use MarkupCarve\Carve\Option\Includes;
-use MarkupCarve\Carve\Option\Labels;
-use MarkupCarve\Carve\Option\OptionDefault;
-use MarkupCarve\Carve\Option\RenderMode;
-use MarkupCarve\Carve\Option\RenderProfile;
-use MarkupCarve\Carve\Option\Renderers;
-use MarkupCarve\Carve\Option\SoftBreak;
-use MarkupCarve\Carve\Option\Social;
-use MarkupCarve\Carve\Option\StandardRenderer;
-use MarkupCarve\Carve\Option\UrlPolicy;
-use MarkupCarve\Carve\Options;
+use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\Extension\Bundle;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
 use MarkupCarve\Carve\Include\FileResolver;
 use MarkupCarve\Carve\Include\IncludeDependency;
+use MarkupCarve\Carve\Options;
 use MarkupCarve\Carve\Output\OutputWriter;
 use MarkupCarve\Carve\Output\WriterRegistry;
 use MarkupCarve\LaravelCarve\RenderedCarve;
@@ -157,123 +145,6 @@ class CarveConverter implements CarveConverterInterface
         return $options;
     }
 
-    /**
-     * Convert the host's named profile settings at the engine boundary.
-     *
-     * @param array<string, scalar|object|array<array-key, scalar|object|array<array-key, scalar|object|null>|null>|null> $options
-     */
-    private function typedOptions(array $options): Options
-    {
-        $profile = $options['profile'] ?? 'full';
-        $mode = $options['mode'] ?? 'interactive';
-        $headingIds = $options['headingIds'] ?? 'keep-case';
-        $softBreak = $options['softBreak'] ?? 'newline';
-        if (!is_string($profile) || !is_string($mode) || !is_string($headingIds) || !is_string($softBreak)) {
-            throw new InvalidArgumentException('Carve profile values must be strings.');
-        }
-        $rawHtml = $options['rawHtml'] ?? false;
-        $smartTypography = $options['smartTypography'] ?? true;
-        $sourceLines = $options['sourceLines'] ?? false;
-        $sections = $options['sections'] ?? true;
-        $strictLosses = $options['strictLosses'] ?? false;
-        $roundtrip = $options['roundtrip'] ?? false;
-        if (!is_bool($rawHtml) || !is_bool($smartTypography) || !is_bool($sourceLines)
-            || !is_bool($sections) || !is_bool($strictLosses) || !is_bool($roundtrip)) {
-            throw new InvalidArgumentException('Carve rendering flags must be booleans.');
-        }
-        $headingShift = $options['headingShift'] ?? OptionDefault::Unset;
-        if (!is_int($headingShift) && $headingShift !== OptionDefault::Unset) {
-            throw new InvalidArgumentException('Carve headingShift must be an integer.');
-        }
-        $symbols = $options['symbols'] ?? [];
-        if (!is_array($symbols)) {
-            throw new InvalidArgumentException('Carve symbols must be a map.');
-        }
-        $validSymbols = [];
-        foreach ($symbols as $key => $value) {
-            if (!is_string($key) || !is_string($value)) {
-                throw new InvalidArgumentException('Carve symbols must map strings to strings.');
-            }
-            $validSymbols[$key] = $value;
-        }
-        $extensions = $options['extensions'] ?? [];
-        if (!is_array($extensions) || !array_is_list($extensions)) {
-            throw new InvalidArgumentException('Carve extensions must be a list.');
-        }
-        $validExtensions = [];
-        foreach ($extensions as $extension) {
-            if (!$extension instanceof ExtensionDefinition && !$extension instanceof ExtensionProvider) {
-                throw new InvalidArgumentException('Carve extensions must be definitions or providers.');
-            }
-            $validExtensions[] = $extension;
-        }
-        $includes = $options['includes'] ?? null;
-        $renderers = $options['renderers'] ?? [];
-        $urlPolicy = $options['urlPolicy'] ?? [];
-        $labels = $options['labels'] ?? [];
-        $social = $options['social'] ?? null;
-        if (($includes !== null && !is_array($includes)) || !is_array($renderers)
-            || !is_array($urlPolicy) || !is_array($labels) || ($social !== null && !is_array($social))) {
-            throw new InvalidArgumentException('Carve option maps must be arrays.');
-        }
-
-        return new Options(
-            profile: RenderProfile::from($profile),
-            mode: RenderMode::from($mode),
-            rawHtml: $rawHtml,
-            smartTypography: $smartTypography,
-            sourceLines: $sourceLines,
-            sections: $sections,
-            strictLosses: $strictLosses,
-            roundtrip: $roundtrip,
-            headingIds: HeadingIds::from($headingIds),
-            headingShift: $headingShift,
-            softBreak: SoftBreak::from($softBreak),
-            symbols: $validSymbols,
-            extensions: $validExtensions,
-            includes: $this->typedIncludes($includes),
-            renderers: $this->typedRenderers($renderers),
-            urlPolicy: $this->typedUrlPolicy($urlPolicy),
-            labels: $this->typedLabels($labels),
-            social: $this->typedSocial($social),
-        );
-    }
-
-    private function typedIncludes(?array $config): ?Includes
-    {
-        return $config === null ? null : new Includes(...$config);
-    }
-
-    private function typedRenderers(array $config): Renderers
-    {
-        $renderers = [];
-        foreach ($config as $name => $renderer) {
-            $renderers[$name] = $renderer === 'standard' ? new StandardRenderer() : $renderer;
-        }
-        return new Renderers($renderers);
-    }
-
-    private function typedUrlPolicy(array $config): UrlPolicy
-    {
-        return new UrlPolicy(...$config);
-    }
-
-    private function typedLabels(array $config): Labels
-    {
-        return new Labels(...$config);
-    }
-
-    private function typedSocial(?array $config): ?Social
-    {
-        if ($config === null || $config === []) {
-            return null;
-        }
-        if (array_key_exists('context', $config) && !$config['context'] instanceof JsonValue) {
-            $config['context'] = new JsonValue(json_encode($config['context'], JSON_THROW_ON_ERROR));
-        }
-        return new Social(...$config);
-    }
-
     public function registerWriter(OutputWriter $writer): void
     {
         $this->writers->register($writer);
@@ -306,7 +177,7 @@ class CarveConverter implements CarveConverterInterface
         if ($cached instanceof RenderedCarve) {
             return $cached;
         }
-        $result = Carve::renderWithDocumentTransforms($carve, self::transforms($this->options), $this->typedOptions(self::withTocRenderers($this->options)));
+        $result = Carve::renderWithDocumentTransforms($carve, self::transforms($this->options), (new HostOptions(self::withTocRenderers($this->options)))->render());
         [$toc, $frontmatter] = $this->metadata(Carve::parse($carve, $this->parseOptions()));
         $rendered = new RenderedCarve(
             $carve,
@@ -351,7 +222,7 @@ class CarveConverter implements CarveConverterInterface
             return $cached['rendered'];
         }
 
-        $result = Carve::renderWithDocumentTransforms($source, self::transforms($options), $this->typedOptions(self::withTocRenderers($options)));
+        $result = Carve::renderWithDocumentTransforms($source, self::transforms($options), (new HostOptions(self::withTocRenderers($options)))->render());
         $parseOptions = $this->parseOptions($options);
         $tree = Carve::parse($source, $parseOptions);
         $entries = $this->includeRoot === null || isset($this->options['includes'])
@@ -427,16 +298,7 @@ class CarveConverter implements CarveConverterInterface
      */
     private function parseOptions(?array $options = null): Options
     {
-        $options ??= $this->options;
-        $headingIds = $options['headingIds'] ?? 'keep-case';
-        if (!is_string($headingIds)) {
-            throw new InvalidArgumentException('Carve headingIds must be a string.');
-        }
-        return new Options(
-            includes: $this->typedIncludes($options['includes'] ?? null),
-            extensions: $options['extensions'] ?? [],
-            headingIds: HeadingIds::from($headingIds),
-        );
+        return (new HostOptions($options ?? $this->options))->parse();
     }
 
     /**
@@ -494,7 +356,7 @@ class CarveConverter implements CarveConverterInterface
         $options['sections'] = false;
         // A shifted level above 6 renders as a div, which the match below would miss.
         unset($options['headingShift']);
-        $html = Carve::render($single, $this->typedOptions($options));
+        $html = Carve::render($single, (new HostOptions($options))->render());
         if (preg_match('~<h[1-6](?:\\s[^>]*)?>(.*?)</h[1-6]>~s', $html, $match) === 1) {
             return $match[1];
         }
@@ -592,7 +454,7 @@ class CarveConverter implements CarveConverterInterface
                     }
                 }
             }
-            $offset = max(0, $diagnostic->range?->startOffset ?? 0);
+            $offset = max(0, $diagnostic->range === null ? 0 : $diagnostic->range->startOffset);
             $prefix = substr($warningSource, 0, $offset);
             $line = substr_count($prefix, "\n") + 1;
             $previous = strrpos($prefix, "\n");
@@ -652,14 +514,8 @@ class CarveConverter implements CarveConverterInterface
         $tree = Carve::parse($source, $this->parseOptions($options));
 
         $writerOptions = $target === $format && !in_array($target, ['markdown', 'plain', 'ansi'], true)
-            ? $this->typedOptions($options)
-            : new Options(
-                smartTypography: $options['smartTypography'] ?? true,
-                strictLosses: $options['strictLosses'] ?? false,
-                urlPolicy: $this->typedUrlPolicy($options['urlPolicy'] ?? []),
-                // C2-H-209: only Markdown export reads headingShift.
-                headingShift: $target === 'markdown' ? ($options['headingShift'] ?? 0) : OptionDefault::Unset,
-            );
+            ? (new HostOptions($options))->render()
+            : (new HostOptions($options))->writer($target);
 
         return Carve::writeTo($target, $tree, $writerOptions, $this->writers);
     }
