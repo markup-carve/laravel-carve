@@ -316,6 +316,10 @@ class CarveConverter implements CarveConverterInterface
         $frontmatter = null;
         $shift = $this->options['headingShift'] ?? 0;
         $shift = is_int($shift) ? $shift : 0;
+        $headingOptions = $this->options;
+        $headingOptions['sections'] = false;
+        unset($headingOptions['headingShift']);
+        $headingRenderOptions = (new HostOptions($headingOptions))->render();
         $definitions = array_values(array_filter($tree->children, static fn (BlockContent $node): bool => $node instanceof LinkReferenceDefinition || $node instanceof Footnote
             || $node instanceof AbbreviationDef || $node instanceof CitationDefinition
             || $node instanceof SnippetDefinition));
@@ -329,7 +333,7 @@ class CarveConverter implements CarveConverterInterface
                     // The page renders the shifted level (C2-H-208), so the TOC reports it.
                     'level' => $level + $shift,
                     'text' => $text,
-                    'html' => $this->headingHtml($tree, $definitions, $node, $text),
+                    'html' => $this->headingHtml($tree, $definitions, $node, $text, $headingRenderOptions),
                     'id' => $id,
                 ];
             } elseif ($node instanceof Frontmatter) {
@@ -360,18 +364,15 @@ class CarveConverter implements CarveConverterInterface
      * @param list<\MarkupCarve\Carve\Ast\BlockContent> $definitions
      * @param string $fallback
      * @param \MarkupCarve\Carve\Ast\Node\Heading $heading
+     * @param \MarkupCarve\Carve\Options $options
      */
-    private function headingHtml(Document $tree, array $definitions, Heading $heading, string $fallback): string
+    private function headingHtml(Document $tree, array $definitions, Heading $heading, string $fallback, Options $options): string
     {
         // Render the heading with the engine so every inline form follows the
         // active profile and URL policy. A one-heading root avoids rescanning
         // the rest of the document for each TOC entry.
         $single = $tree->withChildren([$heading, ...$definitions]);
-        $options = $this->options;
-        $options['sections'] = false;
-        // A shifted level above 6 renders as a div, which the match below would miss.
-        unset($options['headingShift']);
-        $html = Carve::render($single, (new HostOptions($options))->render());
+        $html = Carve::render($single, $options);
         if (preg_match('~<h[1-6](?:\\s[^>]*)?>(.*?)</h[1-6]>~s', $html, $match) === 1) {
             return $match[1];
         }
