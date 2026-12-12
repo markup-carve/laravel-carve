@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.2.3 - 2026-12-12
+
+### Improvements
+
+- Reuse heading render options across table of contents entries, reducing the cost of rendering documents with many headings without changing their HTML or outline (#92).
+
 ## 0.2.2 - 2026-12-12
 
 ### Fixes

@@ -1,6 +1,6 @@
 {
     "name": "markup-carve/laravel-carve",
-    "version": "0.2.2",
+    "version": "0.2.3",
     "description": "Laravel integration for Carve: rendering, validation, views, casts, imports, commands and caching",
     "license": "MIT",
     "type": "library",
