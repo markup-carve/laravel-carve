@@ -11,7 +11,7 @@ use MarkupCarve\LaravelCarve\Service\CarveManager;
  * @see \MarkupCarve\LaravelCarve\Service\CarveManager
  * @method static \MarkupCarve\LaravelCarve\RenderedCarve render(string $source, ?string $converter = null)
  * @method static \MarkupCarve\LaravelCarve\RenderedCarve renderFile(string $path, ?string $converter = null)
- * @method static \MarkupCarve\Carve\Node parse(string $source, ?string $converter = null)
+ * @method static \MarkupCarve\Carve\Ast\Node\Document parse(string $source, ?string $converter = null)
  * @method static string fromMarkdown(string $source, string $flavor = 'gfm')
  * @method static string fromHtml(string $source)
  * @method static string format(string $source, bool $alignTables = false)

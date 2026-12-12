@@ -48,8 +48,12 @@ final class Engine021Test extends TestCase
         };
         $options = (new HostOptions(['includes' => ['resolver' => $resolver]]))->render();
         $request = new IncludeRequest('page.crv', 100, new IncludeNodeOptions(lines: '2-3', code: true));
-        $answer = ($options->includes->resolver)($request);
+        self::assertNotNull($options->includes);
+        $resolver = $options->includes->resolver;
+        self::assertIsCallable($resolver);
+        $answer = $resolver($request);
 
+        self::assertIsArray($seen);
         self::assertSame(['lines' => '2-3', 'code' => true], $seen['options']);
         self::assertSame(IncludeFailure::SizeExceeded, $answer->failure);
         self::assertSame('page.crv', $answer->id);

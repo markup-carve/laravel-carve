@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\View\Factory;
 use InvalidArgumentException;
-use MarkupCarve\Carve\OptionError;
+use MarkupCarve\Carve\CarveOptionError;
 use MarkupCarve\LaravelCarve\Casts\AsCarve;
 use MarkupCarve\LaravelCarve\Facades\Carve;
 use MarkupCarve\LaravelCarve\RenderedCarve;
@@ -82,7 +82,8 @@ class AuthoringTest extends TestCase
         $findings = Carve::lint("fine\n\n**bold**");
         self::assertNotEmpty($findings);
         // C2-A-173: diagnostics use byte offsets instead of the 0.1 line field.
-        self::assertGreaterThan(0, $findings[0]->startOffset);
+        self::assertNotNull($findings[0]->range);
+        self::assertGreaterThan(0, $findings[0]->range->startOffset);
     }
 
     public function testBladeComponentEscapesSourceAndAcceptsRenderedValues(): void
@@ -174,7 +175,7 @@ class AuthoringTest extends TestCase
         config()->set('carve.converters.default.heading_shift', 6);
         app()->forgetInstance(CarveManager::class);
         Carve::clearResolvedInstances();
-        $this->expectException(OptionError::class);
+        $this->expectException(CarveOptionError::class);
         $this->expectExceptionMessage('headingShift');
         Carve::toHtml('= Title');
     }

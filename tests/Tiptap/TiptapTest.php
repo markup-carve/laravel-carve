@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use MarkupCarve\Carve\Carve;
+use MarkupCarve\Carve\ProseMirror\IgnoredAttribute;
 use MarkupCarve\Carve\ProseMirror\ProseMirrorRenderer;
 use MarkupCarve\Carve\ProseMirror\ProseMirrorToCarve;
 use MarkupCarve\LaravelCarve\Casts\AsCarveDocument;
@@ -156,7 +157,7 @@ class TiptapTest extends TestCase
         $findings = $service->lint($doc);
 
         $this->assertEquals(array_values(Carve::lint((new ProseMirrorToCarve())->convert($doc))), $findings);
-        $this->assertSame('heading-level-skip', $findings[0]->code);
+        $this->assertSame('heading-level-skip', $findings[0]->code->value);
         $this->assertSame('/content/1', $service->pointerFor($doc, (string)$findings[0]->path));
     }
 
@@ -166,7 +167,15 @@ class TiptapTest extends TestCase
         $bridge->convert(self::lossyDocument());
         $service = $this->service();
 
-        $this->assertSame($bridge->ignoredAttributes(), $service->ignoredAttributes(self::lossyDocument()));
+        $this->assertSame(
+            array_map(static fn (IgnoredAttribute $item): array => [
+                'path' => $item->path,
+                'type' => $item->nodeType,
+                'attribute' => $item->attribute,
+                'value' => json_decode($item->value->json, true, 512, JSON_THROW_ON_ERROR),
+            ], $bridge->ignoredAttributes()),
+            $service->ignoredAttributes(self::lossyDocument()),
+        );
         $this->assertSame([['path' => '/content/0', 'type' => 'paragraph', 'attribute' => 'textAlign', 'value' => 'center']], $service->ignoredAttributes(self::lossyDocument()));
         $this->assertSame([], $service->ignoredAttributes(self::document()));
     }

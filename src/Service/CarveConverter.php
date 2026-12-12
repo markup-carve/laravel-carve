@@ -356,7 +356,10 @@ class CarveConverter implements CarveConverterInterface
     }
 
     /**
-     * @param list<BlockContent> $definitions
+     * @param \MarkupCarve\Carve\Ast\Node\Document $tree
+     * @param list<\MarkupCarve\Carve\Ast\BlockContent> $definitions
+     * @param string $fallback
+     * @param \MarkupCarve\Carve\Ast\Node\Heading $heading
      */
     private function headingHtml(Document $tree, array $definitions, Heading $heading, string $fallback): string
     {

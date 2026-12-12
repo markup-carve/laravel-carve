@@ -11,6 +11,9 @@
 ### Improvements
 
 - Require carve-php 0.2.1 for rendering, conversion, formatting, and diagnostics.
+- Put the 0.2 documentation at the docs root and retain the 0.1 guide under its versioned path (#74).
+- Link the online documentation and live demo from the README, and add project status badges (#85, #86, #87).
+- Cancel superseded pull request CI runs when a newer commit is pushed.
 
 ## 0.2.1 - 2026-12-04
 

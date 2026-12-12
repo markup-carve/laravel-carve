@@ -72,7 +72,7 @@ class CarveManagerTest extends TestCase
     {
         $manager = $this->manager;
         $rules = static fn (string $source): array => array_map(
-            static fn (Diagnostic $warning): string => $warning->code,
+            static fn (Diagnostic $warning): string => $warning->code->value,
             $manager->lint($source),
         );
 
@@ -106,7 +106,7 @@ class CarveManagerTest extends TestCase
     {
         $manager = $this->manager;
         $rules = static fn (string $source): array => array_map(
-            static fn (Diagnostic $warning): string => $warning->code,
+            static fn (Diagnostic $warning): string => $warning->code->value,
             $manager->lint($source),
         );
 
@@ -158,7 +158,7 @@ class CarveManagerTest extends TestCase
     {
         $manager = $this->manager;
         $rules = static fn (string $source): array => array_map(
-            static fn (Diagnostic $warning): string => $warning->code,
+            static fn (Diagnostic $warning): string => $warning->code->value,
             $manager->lint($source),
         );
 
