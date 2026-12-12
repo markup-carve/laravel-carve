@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace MarkupCarve\LaravelCarve\Tests\Service;
 
 use InvalidArgumentException;
-use MarkupCarve\Carve\Carve;
+use MarkupCarve\Carve\Ast\Enum\InlineExtensionForm;
+use MarkupCarve\Carve\Ast\Node as TypedNode;
+use MarkupCarve\Carve\Ast\Node\InlineExtension;
 use MarkupCarve\Carve\Extension\Bundle;
 use MarkupCarve\Carve\Extension\Claim;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
+use MarkupCarve\Carve\Extension\Matcher;
 use MarkupCarve\Carve\Extension\Name;
 use MarkupCarve\Carve\Extension\Navigation;
+use MarkupCarve\Carve\Extension\Output\Element;
+use MarkupCarve\Carve\Extension\Output\Text as OutputText;
 use MarkupCarve\Carve\Extension\RenderHost;
-use MarkupCarve\Carve\Node;
 use MarkupCarve\LaravelCarve\Service\CarveConverter;
 use MarkupCarve\LaravelCarve\Service\ExtensionFactory;
 use PHPUnit\Framework\TestCase;
@@ -20,6 +24,25 @@ use PHPUnit\Framework\TestCase;
 class ExtensionFactoryTest extends TestCase
 {
     private ExtensionFactory $factory;
+
+    /**
+     * @param string $source
+     * @param array<string, mixed> $options
+     */
+    private function renderWithOptions(string $source, array $options = []): string
+    {
+        return (new CarveConverter($options))->toHtml($source);
+    }
+
+    /**
+     * @param list<\MarkupCarve\Carve\Extension\ExtensionDefinition|\MarkupCarve\Carve\Extension\ExtensionProvider> $entries
+     */
+    private function firstBundle(array $entries): Bundle
+    {
+        self::assertInstanceOf(Bundle::class, $entries[0]);
+
+        return $entries[0];
+    }
 
     protected function setUp(): void
     {
@@ -29,15 +52,18 @@ class ExtensionFactoryTest extends TestCase
     public function testShorthandStringCreatesExtension(): void
     {
         // C2-X-039: tabs are the standard named extension definitions in 0.2.
-        self::assertCount(2, $this->factory->create('tabs'));
+        self::assertCount(2, $this->firstBundle($this->factory->create('tabs'))->definitions());
         // C2-X-057: explicit autolinks are core syntax, so they need no extension registration.
-        self::assertStringContainsString('href="https://example.test"', Carve::render('<https://example.test>'));
+        self::assertStringContainsString('href="https://example.test"', $this->renderWithOptions('<https://example.test>'));
     }
 
     public function testArrayConfigCreatesExtension(): void
     {
         // C2-X-001: a host factory returns definitions, not 0.1 extension objects.
-        self::assertContainsOnlyInstancesOf(ExtensionDefinition::class, $this->factory->create(['type' => 'tabs']));
+        self::assertSame(['carve.tab', 'carve.tabs'], array_map(
+            static fn (ExtensionDefinition $definition): string => $definition->name,
+            $this->firstBundle($this->factory->create(['type' => 'tabs']))->definitions(),
+        ));
         $this->expectException(InvalidArgumentException::class);
         $this->factory->create(['type' => 'tabs', 'misspelled_option' => true]);
     }
@@ -47,20 +73,18 @@ class ExtensionFactoryTest extends TestCase
         $definition = new ExtensionDefinition(
             'host.embed',
             '1',
-            matcher: ['form' => 'inline', 'name' => 'embed'],
-            transform: static function (Claim $claim): Node {
-                $node = new Node('inline_extension', []);
-                $node->f['name'] = 'host.embed';
-                $node->f['version'] = '1';
-                $node->f['fallback'] = $claim->node->children ?? [];
-
-                return $node;
-            },
-            renderer: static fn (Node $node, RenderHost $host): string => '<b>handled</b>',
+            matcher: new Matcher(InlineExtensionForm::Inline, 'embed'),
+            transform: static fn (Claim $claim): TypedNode => new InlineExtension(
+                $claim->fallbackInlines(),
+                'host.embed',
+                '1',
+                fallback: $claim->fallbackInlines(),
+            ),
+            renderer: static fn (TypedNode $node, RenderHost $host): Element => new Element('b', [], [new OutputText('handled')]),
         );
         self::assertStringContainsString(
             '<b>handled</b>',
-            Carve::render('Watch :embed[abc].', ['extensions' => $this->factory->create($definition)]),
+            $this->renderWithOptions('Watch :embed[abc].', ['extensions' => $this->factory->create($definition)]),
         );
     }
 
@@ -92,7 +116,7 @@ class ExtensionFactoryTest extends TestCase
     {
         // C2-X-001: each 0.2 definition has a unique qualified name.
         $names = [];
-        foreach ($this->factory->create('plantuml') as $definition) {
+        foreach ($this->firstBundle($this->factory->create('plantuml'))->definitions() as $definition) {
             self::assertInstanceOf(ExtensionDefinition::class, $definition);
             $names[] = $definition->name;
         }
@@ -102,7 +126,7 @@ class ExtensionFactoryTest extends TestCase
     public function testExternalLinksAcceptsOptions(): void
     {
         $extensions = $this->factory->create(['type' => 'external_links', 'target' => '_self', 'rel' => 'nofollow']);
-        $html = Carve::render('[outside](https://example.test)', ['extensions' => $extensions]);
+        $html = $this->renderWithOptions('[outside](https://example.test)', ['extensions' => $extensions]);
         self::assertStringContainsString('target="_self"', $html);
         self::assertStringContainsString('rel="nofollow"', $html);
     }
@@ -114,16 +138,16 @@ class ExtensionFactoryTest extends TestCase
             'internal_hosts' => ['example.test'],
             'nofollow' => true,
         ]);
-        $html = Carve::render('[inside](https://example.test/a) [outside](https://else.test/a)', ['extensions' => $extensions]);
+        $html = $this->renderWithOptions('[inside](https://example.test/a) [outside](https://else.test/a)', ['extensions' => $extensions]);
         self::assertStringNotContainsString('href="https://example.test/a" target=', $html);
         self::assertStringContainsString('href="https://else.test/a" rel="noopener noreferrer nofollow" target="_blank"', $html);
     }
 
     public function testNameCasesCreateExtensions(): void
     {
-        self::assertCount(2, $this->factory->create(Name::Tabs));
+        self::assertCount(2, $this->firstBundle($this->factory->create(Name::Tabs))->definitions());
         $extensions = $this->factory->create(['type' => Name::ExternalLinks, 'internal_hosts' => ['example.test']]);
-        $html = Carve::render('[inside](https://example.test/a) [outside](https://else.test/a)', ['extensions' => $extensions]);
+        $html = $this->renderWithOptions('[inside](https://example.test/a) [outside](https://else.test/a)', ['extensions' => $extensions]);
         self::assertStringNotContainsString('href="https://example.test/a" target=', $html);
         self::assertStringContainsString('href="https://else.test/a" rel="noopener noreferrer" target="_blank"', $html);
         self::assertContains('tab_normalize', ExtensionFactory::types());
@@ -132,7 +156,7 @@ class ExtensionFactoryTest extends TestCase
     public function testTabsAriaMode(): void
     {
         $extensions = $this->factory->create(['type' => 'tabs', 'mode' => 'aria']);
-        $html = Carve::render(":::: tabs\n::: tab \"One\"\nText\n:::\n::::\n", ['extensions' => $extensions]);
+        $html = $this->renderWithOptions(":::: tabs\n::: tab \"One\"\nText\n:::\n::::\n", ['extensions' => $extensions]);
         self::assertStringContainsString('role="tablist"', $html);
     }
 
@@ -140,18 +164,18 @@ class ExtensionFactoryTest extends TestCase
     {
         // C2-X-005: both supported fence names have qualified definitions.
         $extensions = $this->factory->create('plantuml');
-        self::assertCount(2, $extensions);
-        self::assertInstanceOf(ExtensionDefinition::class, $extensions[0]);
-        self::assertInstanceOf(ExtensionDefinition::class, $extensions[1]);
+        self::assertCount(2, $this->firstBundle($extensions)->definitions());
+        self::assertInstanceOf(ExtensionDefinition::class, $this->firstBundle($extensions)->definitions()[0]);
+        self::assertInstanceOf(ExtensionDefinition::class, $this->firstBundle($extensions)->definitions()[1]);
         self::assertSame(
             ['carve.plantuml.plantuml', 'carve.plantuml.puml'],
-            [$extensions[0]->name, $extensions[1]->name],
+            [$this->firstBundle($extensions)->definitions()[0]->name, $this->firstBundle($extensions)->definitions()[1]->name],
         );
     }
 
     public function testPlantumlShorthandRendersPlantumlBlock(): void
     {
-        $html = Carve::render("```plantuml\nA -> B\n```\n", ['extensions' => $this->factory->create('plantuml')]);
+        $html = $this->renderWithOptions("```plantuml\nA -> B\n```\n", ['extensions' => $this->factory->create('plantuml')]);
         // C2-X-034: the trusted host renderer escapes code text in its HTML.
         self::assertStringContainsString('<pre class="plantuml">A -&gt; B', $html);
     }
@@ -159,14 +183,14 @@ class ExtensionFactoryTest extends TestCase
     public function testPumlLanguageAlsoRendersPlantumlBlock(): void
     {
         // C2-X-005: the alias is a second matcher with the same host renderer.
-        $html = Carve::render("```puml\nA -> B\n```\n", ['extensions' => $this->factory->create('plantuml')]);
+        $html = $this->renderWithOptions("```puml\nA -> B\n```\n", ['extensions' => $this->factory->create('plantuml')]);
         self::assertStringContainsString('<pre class="plantuml">A -&gt; B', $html);
     }
 
     public function testPlantumlShorthandHonorsCssClassOverride(): void
     {
         // C2-X-034: renderer HTML uses the configured host class.
-        $html = Carve::render("```plantuml\nA -> B\n```\n", [
+        $html = $this->renderWithOptions("```plantuml\nA -> B\n```\n", [
 
             'extensions' => $this->factory->create([
                 'type' => 'plantuml',
@@ -186,7 +210,7 @@ class ExtensionFactoryTest extends TestCase
 
     public function testNamedTypesRenderThroughTheEngine(): void
     {
-        $render = fn (array|string $config, string $source): string => Carve::render(
+        $render = fn (array|string $config, string $source): string => $this->renderWithOptions(
             $source,
             ['extensions' => $this->factory->create($config)],
         );
@@ -235,7 +259,7 @@ class ExtensionFactoryTest extends TestCase
             Navigation::tableOfContents(),
             Navigation::tocPlacement(),
         ];
-        $converter = new CarveConverter(['extensions' => [new Bundle($definitions)]]);
+        $converter = new CarveConverter(['extensions' => [Bundle::merge(...$definitions)]]);
         $result = $converter->render("Intro.\n\n::: toc\n:::\n\n= A\n\n== B\n");
 
         self::assertSame(2, substr_count($result->html, '<nav'));

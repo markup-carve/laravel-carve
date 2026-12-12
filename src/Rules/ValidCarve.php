@@ -9,6 +9,9 @@ use Illuminate\Contracts\Validation\ValidationRule;
 use InvalidArgumentException;
 use MarkupCarve\Carve\Carve as Engine;
 use MarkupCarve\Carve\CarveException;
+use MarkupCarve\Carve\Diagnostics\Channel;
+use MarkupCarve\Carve\Option\RenderProfile;
+use MarkupCarve\Carve\Options;
 use MarkupCarve\LaravelCarve\Facades\Carve;
 use MarkupCarve\LaravelCarve\Service\RenderPolicy;
 
@@ -81,10 +84,10 @@ class ValidCarve implements ValidationRule
             return;
         }
         try {
-            $options = $this->preset === null ? [] : ['profile' => $this->preset];
+            $options = $this->preset === null ? new Options() : new Options(profile: RenderProfile::from($this->preset));
             $result = Engine::renderWithDiagnostics($value, $options);
             foreach ($result->diagnostics as $diagnostic) {
-                if ($diagnostic->channel === 'render-loss') {
+                if ($diagnostic->channel === Channel::RenderLoss) {
                     $fail($this->formatMessage($diagnostic->message));
 
                     return;

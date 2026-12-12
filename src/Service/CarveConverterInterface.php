@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace MarkupCarve\LaravelCarve\Service;
 
-use MarkupCarve\Carve\Node;
+use MarkupCarve\Carve\Ast\Node\Document;
 
 interface CarveConverterInterface
 {
@@ -38,5 +38,5 @@ interface CarveConverterInterface
     /**
      * Parse Carve markup into an AST document.
      */
-    public function parse(string $carve): Node;
+    public function parse(string $carve): Document;
 }

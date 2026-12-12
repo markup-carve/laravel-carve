@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-12
+
+### Fixes
+
+- Update the integration for the typed carve-php 0.2.1 API, including immutable trees and typed options.
+
+### Improvements
+
+- Require carve-php 0.2.1 for rendering, conversion, formatting, and diagnostics.
+- Put the 0.2 documentation at the docs root and retain the 0.1 guide under its versioned path (#74).
+- Link the online documentation and live demo from the README, and add project status badges (#85, #86, #87).
+- Cancel superseded pull request CI runs when a newer commit is pushed.
+
 ## 0.2.1 - 2026-12-04
 
 First published 0.2 release. 0.2.0 was withdrawn: Packagist had that version number from an old tag.

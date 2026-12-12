@@ -7,7 +7,8 @@ namespace MarkupCarve\LaravelCarve\Tests\Service;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use InvalidArgumentException;
-use MarkupCarve\Carve\Node;
+use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Ast\NodeType;
 use MarkupCarve\LaravelCarve\Service\CarveConverter;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -334,8 +335,8 @@ class CarveConverterTest extends TestCase
         $document = $converter->parse('# Heading');
 
         // C2-A-021: Carve returns the schema Node tree.
-        $this->assertInstanceOf(Node::class, $document);
-        $this->assertSame('document', $document->type);
+        $this->assertInstanceOf(Document::class, $document);
+        $this->assertSame(NodeType::Document, $document->type());
     }
 
     /**

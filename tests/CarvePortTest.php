@@ -8,8 +8,9 @@ use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Illuminate\Support\Facades\Validator;
 use InvalidArgumentException;
+use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Carve as Engine;
-use MarkupCarve\Carve\Node;
+use MarkupCarve\Carve\Options;
 use MarkupCarve\Carve\Output\OutputWriter;
 use MarkupCarve\LaravelCarve\Facades\Carve;
 use MarkupCarve\LaravelCarve\Rules\ValidCarve;
@@ -26,7 +27,7 @@ class CarvePortTest extends TestCase
         self::assertSame('Page', $result->meta('title'));
         self::assertSame('Page', $result->toc()[0]['text']);
         self::assertSame(Engine::render($source), $result->html);
-        self::assertInstanceOf(Node::class, Carve::parse($source));
+        self::assertInstanceOf(Document::class, Carve::parse($source));
     }
 
     public function testSafeDefaultAndTrustedRawHtmlKeepUrlPolicy(): void
@@ -65,9 +66,9 @@ class CarvePortTest extends TestCase
 
     public function testLintHtmlImportAndFormatUseCarve(): void
     {
-        self::assertSame(Engine::lint('**old**')[0]->code, Carve::lint('**old**')[0]->code);
+        self::assertSame(Engine::lint('**old**')[0]->code->value, Carve::lint('**old**')[0]->code->value);
         self::assertSame(
-            Engine::importHtml('<p><em>italic</em></p>')->source,
+            Engine::importDocument('<p><em>italic</em></p>')->source,
             Carve::fromHtml('<p><em>italic</em></p>'),
         );
         self::assertSame(Engine::format("a  \nb\n"), Carve::format("a  \nb\n"));
@@ -93,7 +94,7 @@ class CarvePortTest extends TestCase
                 return 'text';
             }
 
-            public function write(Node $tree, array $options = []): string
+            public function write(Document $tree, ?Options $options = null): string
             {
                 return 'from Carve tree';
             }
