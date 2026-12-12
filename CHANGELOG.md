@@ -6,7 +6,7 @@
 
 ### Fixes
 
-- Update the integration for the typed carve-php 0.2.1 API, including immutable trees and typed options (#88, #89).
+- Update the integration for the typed carve-php 0.2.1 API, including immutable trees and typed options (#88, #89, #90).
 
 ### Improvements
 
