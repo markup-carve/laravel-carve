@@ -10,7 +10,12 @@ use MarkupCarve\Carve\Ast\Value\JsonValue;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
 use MarkupCarve\Carve\Extension\NodeRenderer;
+use MarkupCarve\Carve\Extension\Output\OutputNode;
+use MarkupCarve\Carve\Extension\Output\Raw;
+use MarkupCarve\Carve\Extension\TrustedRawRenderer;
+use MarkupCarve\Carve\Include\IncludeRequest;
 use MarkupCarve\Carve\Include\IncludeResolver;
+use MarkupCarve\Carve\Include\IncludeResponse;
 use MarkupCarve\Carve\Option\HeadingIds;
 use MarkupCarve\Carve\Option\Includes;
 use MarkupCarve\Carve\Option\Labels;
@@ -24,6 +29,8 @@ use MarkupCarve\Carve\Option\SoftBreak;
 use MarkupCarve\Carve\Option\StandardRenderer;
 use MarkupCarve\Carve\Option\UrlPolicy;
 use MarkupCarve\Carve\Options;
+use ReflectionFunction;
+use ReflectionNamedType;
 
 /**
  * Validates Laravel's existing configuration map once at the typed engine boundary.
@@ -171,6 +178,32 @@ final readonly class HostOptions
         if (!$resolver instanceof IncludeResolver && !$resolver instanceof Closure) {
             throw new InvalidArgumentException('Carve includes need a typed resolver.');
         }
+        if ($resolver instanceof Closure) {
+            $parameters = (new ReflectionFunction($resolver))->getParameters();
+            $type = $parameters[0]->getType() ?? null;
+            if (!$type instanceof ReflectionNamedType || $type->getName() !== IncludeRequest::class) {
+                $legacy = $resolver;
+                $resolver = static function (IncludeRequest $request) use ($legacy): IncludeResponse {
+                    $result = $legacy([
+
+                        'path' => $request->path,
+                        'budget' => $request->budget,
+                        'section' => $request->section,
+                        'from' => $request->from,
+                    ]);
+                    if (!is_array($result)) {
+                        throw new InvalidArgumentException('Carve include resolver must return a response map.');
+                    }
+                    $text = $result['text'] ?? null;
+                    $id = $result['id'] ?? null;
+                    if (($text !== null && !is_string($text)) || ($id !== null && !is_string($id))) {
+                        throw new InvalidArgumentException('Carve include resolver text and id must be strings.');
+                    }
+
+                    return new IncludeResponse($text, $id);
+                };
+            }
+        }
         $file = $value['file'] ?? null;
         $depth = $value['depth'] ?? null;
         $bytes = $value['bytes'] ?? null;
@@ -199,7 +232,15 @@ final readonly class HostOptions
             if ($renderer === 'standard') {
                 $renderer = new StandardRenderer();
             }
-            if (!$renderer instanceof StandardRenderer && !$renderer instanceof NodeRenderer && !$renderer instanceof Closure) {
+            if ($renderer instanceof Closure) {
+                $legacy = $renderer;
+                $renderer = new TrustedRawRenderer(static function ($node, $host) use ($legacy): OutputNode {
+                    $output = $legacy($node, $host);
+
+                    return $output instanceof OutputNode ? $output : new Raw((string)$output);
+                });
+            }
+            if (!$renderer instanceof StandardRenderer && !$renderer instanceof NodeRenderer) {
                 throw new InvalidArgumentException('Carve renderers need typed renderer registrations.');
             }
             $renderers[$name] = $renderer;
@@ -251,14 +292,19 @@ final readonly class HostOptions
             throw new InvalidArgumentException('Carve labels must be a map.');
         }
         $labels = [];
+        $extensions = [];
         foreach ($value as $key => $text) {
             if (!is_string($key) || !is_string($text)) {
                 throw new InvalidArgumentException('Carve labels must map strings to strings.');
             }
-            $labels[$key] = $text;
+            if (str_contains($key, '.')) {
+                $extensions[$key] = $text;
+            } else {
+                $labels[$key] = $text;
+            }
         }
 
-        return new Labels(...$labels);
+        return new Labels(...$labels, extensions: $extensions);
     }
 
     private function social(): ?Social
