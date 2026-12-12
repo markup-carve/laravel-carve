@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace MarkupCarve\LaravelCarve\Tiptap;
 
+use InvalidArgumentException;
 use MarkupCarve\Carve\ProseMirror\IgnoredAttribute;
+use MarkupCarve\Carve\ProseMirror\MappingEntry;
+use MarkupCarve\Carve\ProseMirror\Placement;
 use MarkupCarve\Carve\ProseMirror\ProseMirrorRenderer;
 use MarkupCarve\Carve\ProseMirror\ProseMirrorToCarve;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
@@ -140,11 +143,57 @@ class TiptapConverter
 
     private function bridge(): ProseMirrorToCarve
     {
-        return new ProseMirrorToCarve($this->mapping);
+        return new ProseMirrorToCarve($this->typedMapping());
     }
 
     private function renderer(): ProseMirrorRenderer
     {
-        return new ProseMirrorRenderer($this->mapping);
+        return new ProseMirrorRenderer($this->typedMapping());
+    }
+
+    /**
+     * @throws \InvalidArgumentException
+     *
+     * @return array{nodes: array<string, \MarkupCarve\Carve\ProseMirror\MappingEntry>, marks: array<string, \MarkupCarve\Carve\ProseMirror\MappingEntry>}
+     */
+    private function typedMapping(): array
+    {
+        $mapping = ['nodes' => [], 'marks' => []];
+        foreach ($this->mapping as $kind => $entries) {
+            if (($kind !== 'nodes' && $kind !== 'marks') || !is_array($entries)) {
+                throw new InvalidArgumentException('Tiptap mapping needs nodes and marks maps.');
+            }
+            foreach ($entries as $name => $entry) {
+                if (!is_string($name)) {
+                    throw new InvalidArgumentException('Tiptap mapping names must be strings.');
+                }
+                $mapping[$kind][$name] = $this->mappingEntry($entry);
+            }
+        }
+
+        return $mapping;
+    }
+
+    private function mappingEntry(mixed $entry): MappingEntry
+    {
+        if ($entry instanceof MappingEntry) {
+            return $entry;
+        }
+        if (!is_array($entry) || !is_string($entry['as'] ?? null)) {
+            throw new InvalidArgumentException('Tiptap mapping entries need a placement.');
+        }
+        $placement = Placement::tryFrom($entry['as']);
+        $class = $entry['class'] ?? '';
+        $attributes = $entry['attributes'] ?? [];
+        if ($placement === null || !is_string($class) || !is_array($attributes)) {
+            throw new InvalidArgumentException('Invalid Tiptap mapping entry.');
+        }
+        foreach ($attributes as $attribute) {
+            if (!is_string($attribute)) {
+                throw new InvalidArgumentException('Tiptap mapping attributes must be strings.');
+            }
+        }
+
+        return MappingEntry::declared($placement, $class, array_values($attributes), ($entry['content'] ?? false) === true);
     }
 }
