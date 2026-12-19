@@ -115,6 +115,38 @@ class TiptapTest extends TestCase
         $this->assertSame(Carve::format(self::SOURCE), $expected);
     }
 
+    /**
+     * @return array<string, array{string, array<string, string>, string, string}>
+     */
+    public static function sourceBlocks(): array
+    {
+        return [
+            'comment' => ['carveComment', ['form' => 'line'], 'note', "%% note\n"],
+            'raw block' => ['carveRawBlock', ['format' => 'html'], "<b>x</b>\n", "```=html\n<b>x</b>\n```\n"],
+            'frontmatter' => ['carveFrontmatter', ['format' => 'yaml'], "title: T\n", "---\ntitle: T\n---\n"],
+        ];
+    }
+
+    /**
+     * carve-grammars 0.2.9 saves this text as the `value` attribute; older kits saved it as node content.
+     *
+     * @param string $type
+     * @param array<string, string> $carve
+     * @param string $text
+     * @param string $source
+     */
+    #[DataProvider('sourceBlocks')]
+    public function testStoredJsonOfEitherKitShapeConverts(string $type, array $carve, string $text, string $source): void
+    {
+        $service = $this->service();
+        $newer = ['type' => 'doc', 'content' => [['type' => $type, 'attrs' => ['value' => $text, 'carve' => $carve]]]];
+        $older = ['type' => 'doc', 'content' => [['type' => $type, 'attrs' => ['carve' => $carve], 'content' => [['type' => 'text', 'text' => $text]]]]];
+
+        $this->assertSame($source, $service->toCarve(CarveDocument::from($newer)));
+        $this->assertSame($source, $service->toCarve(CarveDocument::from($older)));
+        $this->assertSame([], $service->ignoredAttributes($newer));
+    }
+
     public function testFromCarveEqualsTheRenderer(): void
     {
         $this->assertSame(
