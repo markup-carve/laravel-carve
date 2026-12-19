@@ -33,6 +33,7 @@ Render Carve source in a Blade view:
 - [Carve documentation](https://markup-carve.github.io/carve/)
 - [Migration guide](https://markup-carve.github.io/laravel-carve/guide/migration)
 - [Markdown import guide](https://markup-carve.github.io/laravel-carve/guide/authoring)
+- [Lint rules](https://markup-carve.github.io/laravel-carve/guide/lint)
 
 ## License
 

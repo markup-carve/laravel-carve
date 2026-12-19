@@ -36,6 +36,12 @@ return [
         'trusted' => ['raw_html' => true],
     ],
 
+    'lint' => [
+        // Rule ids turned 'on' or 'off' for carve:lint, ValidCarve and Tiptap lint. Style rules such as
+        // 'heading-marker-mixed' are off unless listed here.
+        'rules' => [],
+    ],
+
     // Tiptap (ProseMirror) JSON columns, see AsCarveDocument and TiptapConverter.
     'tiptap' => [
         // What a save does when the document has attributes Carve does not keep: 'exception', 'event' or 'ignore'.
