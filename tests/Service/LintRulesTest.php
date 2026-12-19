@@ -95,6 +95,18 @@ class LintRulesTest extends TestCase
         self::assertFalse(Validator::make(['body' => self::MIXED], ['body' => [(new ValidCarve())->lint()]])->passes());
     }
 
+    public function testAPlatformRuleTurnedOnSelectsThePlatform(): void
+    {
+        $source = "Ask @octocat about #123.\n";
+        self::assertSame([], $this->codes(Carve::lint($source)));
+        self::assertSame(['platform-mention-token'], $this->codes(Carve::lint($source, rules: ['platform-mention-token' => 'on'])));
+        self::assertSame(
+            ['platform-mention-token', 'platform-issue-reference'],
+            $this->codes(Carve::lint($source, rules: ['platform-mention-token' => 'on', 'platform-issue-reference' => 'on'])),
+        );
+        self::assertSame([], $this->codes(Carve::lint($source, rules: ['platform-mention-token' => 'off'])));
+    }
+
     public function testValidationRuleTakesItsOwnRules(): void
     {
         self::assertTrue(Validator::make(['body' => self::MIXED], ['body' => [(new ValidCarve())->lint()]])->passes());
@@ -128,6 +140,9 @@ class LintRulesTest extends TestCase
             self::assertSame(0, Artisan::call('carve:lint', ['paths' => [$dir], '--rule' => ['heading-marker-mixed=off']]));
 
             self::assertSame(1, Artisan::call('carve:lint', ['paths' => [$dir], '--rule' => ['heading-marker-mixed=warn']]));
+            self::assertStringContainsString('must be "on" or "off"', Artisan::output());
+            $repeated = ['heading-marker-mixed=warn', 'heading-marker-mixed=off'];
+            self::assertSame(1, Artisan::call('carve:lint', ['paths' => [$dir], '--rule' => $repeated]));
             self::assertStringContainsString('must be "on" or "off"', Artisan::output());
             self::assertSame(1, Artisan::call('carve:lint', ['paths' => [$dir], '--rule' => ['no-such-rule']]));
             self::assertStringContainsString('"no-such-rule" is not known', Artisan::output());

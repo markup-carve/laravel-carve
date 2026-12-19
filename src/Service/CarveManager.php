@@ -232,10 +232,8 @@ class CarveManager
      */
     public function lint(string $source, ?string $includeRoot = null, ?string $sourcePath = null, array $rules = []): array
     {
-        $states = $this->lintRules->with(LintRules::from($rules))->byId;
-        $options = $includeRoot === null ? new Options(rules: $states) : new Options(
-            includes: new Includes(FileResolver::forRoot($includeRoot), $sourcePath),
-            rules: $states,
+        $options = $this->lintRules->with(LintRules::from($rules))->options(
+            $includeRoot === null ? null : new Includes(FileResolver::forRoot($includeRoot), $sourcePath),
         );
 
         return array_values(Carve::lint($source, $options));

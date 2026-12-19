@@ -107,14 +107,14 @@ class LintCommand extends Command
         $rules = [];
         foreach ((array)$this->option('rule') as $option) {
             [$id, $state] = array_pad(explode('=', (string)$option, 2), 2, 'on');
-            $rules[$id] = $state;
-        }
-        try {
-            LintRules::from($rules);
-        } catch (InvalidArgumentException $e) {
-            $this->components->error($e->getMessage());
+            try {
+                LintRules::from([$id => $state]);
+            } catch (InvalidArgumentException $e) {
+                $this->components->error($e->getMessage());
 
-            return null;
+                return null;
+            }
+            $rules[$id] = $state;
         }
 
         return $rules;

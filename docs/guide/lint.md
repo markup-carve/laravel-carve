@@ -17,6 +17,8 @@
 ],
 ```
 
+The `platform-mention-token` and `platform-issue-reference` rules check GitHub-style mentions and issue references. Turning one of them on selects the GitHub platform for the run; the other stays off unless it is turned on as well.
+
 An unknown rule id or state throws an `InvalidArgumentException` when the Carve manager is built, so a typo does not silently lint with the defaults.
 
 ## Per call

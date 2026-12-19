@@ -5,14 +5,22 @@ declare(strict_types=1);
 namespace MarkupCarve\LaravelCarve\Service;
 
 use InvalidArgumentException;
+use MarkupCarve\Carve\Option\Includes;
 use MarkupCarve\Carve\Option\LintRule;
+use MarkupCarve\Carve\Option\Platform;
 use MarkupCarve\Carve\Option\RuleState;
+use MarkupCarve\Carve\Options;
 
 /**
  * Lint rules turned on or off by id, validated once from Laravel configuration or a caller's map.
  */
 final readonly class LintRules
 {
+    /**
+     * @var string
+     */
+    private const PLATFORM_PREFIX = 'platform-';
+
     /**
      * @param array<string, \MarkupCarve\Carve\Option\RuleState> $byId
      */
@@ -42,6 +50,32 @@ final readonly class LintRules
         }
 
         return new self($byId);
+    }
+
+    /**
+     * The engine options for these states. The engine runs `platform-*` rules only for a selected platform, so turning
+     * one on selects GitHub (the only platform) and keeps the platform rules not listed off.
+     *
+     * @param \MarkupCarve\Carve\Option\Includes|null $includes
+     */
+    public function options(?Includes $includes = null): Options
+    {
+        $byId = $this->byId;
+        $platforms = [];
+        foreach ($byId as $id => $state) {
+            if ($state === RuleState::On && str_starts_with($id, self::PLATFORM_PREFIX)) {
+                $platforms = [Platform::Github];
+            }
+        }
+        if ($platforms !== []) {
+            foreach (LintRule::cases() as $rule) {
+                if (str_starts_with($rule->value, self::PLATFORM_PREFIX)) {
+                    $byId[$rule->value] ??= RuleState::Off;
+                }
+            }
+        }
+
+        return new Options(includes: $includes, platforms: $platforms, rules: $byId);
     }
 
     /**
