@@ -26,6 +26,7 @@ use MarkupCarve\LaravelCarve\Service\CarveConverter;
 use MarkupCarve\LaravelCarve\Service\CarveConverterInterface;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
 use MarkupCarve\LaravelCarve\Service\ExtensionFactory;
+use MarkupCarve\LaravelCarve\Service\LintRules;
 use MarkupCarve\LaravelCarve\Service\RenderPolicy;
 use MarkupCarve\LaravelCarve\Tiptap\TiptapConverter;
 use MarkupCarve\LaravelCarve\View\CarveEngine;
@@ -43,7 +44,7 @@ class LaravelCarveServiceProvider extends ServiceProvider
         $this->app->singleton(CarveManager::class, function (Container $app): CarveManager {
             /** @var \Illuminate\Contracts\Config\Repository $configRepository */
             $configRepository = $app->make(ConfigRepository::class);
-            /** @var array{default?: string, include_root?: string|null, converters?: array<string, array<string, mixed>>, cache?: array{enabled?: bool, store?: string|null}} $config */
+            /** @var array{default?: string, include_root?: string|null, converters?: array<string, array<string, mixed>>, cache?: array{enabled?: bool, store?: string|null}, lint?: array{rules?: mixed}} $config */
             $config = $configRepository->get('carve', []);
 
             /** @var \MarkupCarve\LaravelCarve\Service\ExtensionFactory $factory */
@@ -73,7 +74,11 @@ class LaravelCarveServiceProvider extends ServiceProvider
                 $converters['default'] = new CarveConverter(cache: $cache, includeRoot: $config['include_root'] ?? null, logger: $logger);
             }
 
-            return new CarveManager($converters, (string)($config['default'] ?? 'default'));
+            return new CarveManager(
+                $converters,
+                (string)($config['default'] ?? 'default'),
+                LintRules::from($config['lint']['rules'] ?? null),
+            );
         });
 
         $this->app->alias(CarveManager::class, 'carve');

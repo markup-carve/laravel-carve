@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace MarkupCarve\LaravelCarve\Commands;
 
 use Illuminate\Console\Command;
+use InvalidArgumentException;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
+use MarkupCarve\LaravelCarve\Service\LintRules;
 use Symfony\Component\Finder\Finder;
 
 class LintCommand extends Command
@@ -15,7 +17,8 @@ class LintCommand extends Command
      */
     protected $signature = 'carve:lint
         {paths* : Files or directories (directories are searched for *.crv)}
-        {--include-root= : Also lint the files that include directives pull in from below this root}';
+        {--include-root= : Also lint the files that include directives pull in from below this root}
+        {--rule=* : Turn a rule on (heading-marker-mixed) or set its state (plus-attach=off), over carve.lint.rules}';
 
     /**
      * @var string
@@ -39,6 +42,11 @@ class LintCommand extends Command
             $includeRoot = $resolved;
         }
 
+        $rules = $this->rules();
+        if ($rules === null) {
+            return self::FAILURE;
+        }
+
         foreach ($files as $file) {
             $source = @file_get_contents($file);
             if ($source === false) {
@@ -48,7 +56,7 @@ class LintCommand extends Command
                 continue;
             }
             $path = $includeRoot === null ? $file : ((string)realpath($file) ?: $file);
-            foreach ($carve->lint($source, $includeRoot, $includeRoot === null ? null : $path) as $warning) {
+            foreach ($carve->lint($source, $includeRoot, $includeRoot === null ? null : $path, $rules) as $warning) {
                 $location = $warning->file ?? $path;
                 if ($includeRoot !== null && $warning->file !== null) {
                     $location = $includeRoot . '/' . $warning->file;
@@ -87,6 +95,29 @@ class LintCommand extends Command
         $this->components->error(sprintf('%d Carve problem(s) found.', count($rows)));
 
         return self::FAILURE;
+    }
+
+    /**
+     * The `--rule` options as a rule map, or null after reporting an unknown rule or state.
+     *
+     * @return array<string, string>|null
+     */
+    private function rules(): ?array
+    {
+        $rules = [];
+        foreach ((array)$this->option('rule') as $option) {
+            [$id, $state] = array_pad(explode('=', (string)$option, 2), 2, 'on');
+            $rules[$id] = $state;
+        }
+        try {
+            LintRules::from($rules);
+        } catch (InvalidArgumentException $e) {
+            $this->components->error($e->getMessage());
+
+            return null;
+        }
+
+        return $rules;
     }
 
     /**

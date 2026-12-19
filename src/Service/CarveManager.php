@@ -37,9 +37,13 @@ class CarveManager
     /**
      * @param array<string, \MarkupCarve\LaravelCarve\Service\CarveConverterInterface|\Closure(): \MarkupCarve\LaravelCarve\Service\CarveConverterInterface> $converters
      * @param string $defaultConverter
+     * @param \MarkupCarve\LaravelCarve\Service\LintRules $lintRules Rule states from `carve.lint.rules`.
      */
-    public function __construct(private array $converters, private string $defaultConverter = 'default')
-    {
+    public function __construct(
+        private array $converters,
+        private string $defaultConverter = 'default',
+        private LintRules $lintRules = new LintRules(),
+    ) {
     }
 
     /**
@@ -217,14 +221,21 @@ class CarveManager
 
     /**
      * With an include root, included files are linted too and their findings
-     * carry `file` and `includedBy`.
+     * carry `file` and `includedBy`. `$rules` turns rules on or off over the configured `carve.lint.rules`.
+     *
+     * @param string $source
+     * @param string|null $includeRoot
+     * @param string|null $sourcePath
+     * @param array<string, \MarkupCarve\Carve\Option\RuleState|bool|string> $rules
      *
      * @return list<\MarkupCarve\Carve\Diagnostics\Diagnostic>
      */
-    public function lint(string $source, ?string $includeRoot = null, ?string $sourcePath = null): array
+    public function lint(string $source, ?string $includeRoot = null, ?string $sourcePath = null, array $rules = []): array
     {
-        $options = $includeRoot === null ? new Options() : new Options(
+        $states = $this->lintRules->with(LintRules::from($rules))->byId;
+        $options = $includeRoot === null ? new Options(rules: $states) : new Options(
             includes: new Includes(FileResolver::forRoot($includeRoot), $sourcePath),
+            rules: $states,
         );
 
         return array_values(Carve::lint($source, $options));

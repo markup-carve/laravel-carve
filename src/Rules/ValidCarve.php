@@ -13,6 +13,7 @@ use MarkupCarve\Carve\Diagnostics\Channel;
 use MarkupCarve\Carve\Option\RenderProfile;
 use MarkupCarve\Carve\Options;
 use MarkupCarve\LaravelCarve\Facades\Carve;
+use MarkupCarve\LaravelCarve\Service\LintRules;
 use MarkupCarve\LaravelCarve\Service\RenderPolicy;
 
 class ValidCarve implements ValidationRule
@@ -20,6 +21,11 @@ class ValidCarve implements ValidationRule
     private ?string $preset = null;
 
     private bool $lint = false;
+
+    /**
+     * @var array<string, \MarkupCarve\Carve\Option\RuleState|bool|string>
+     */
+    private array $rules = [];
 
     private ?int $maxLength = null;
 
@@ -49,9 +55,15 @@ class ValidCarve implements ValidationRule
         return $this;
     }
 
-    public function lint(bool $lint = true): self
+    /**
+     * @param bool $lint
+     * @param array<string, \MarkupCarve\Carve\Option\RuleState|bool|string> $rules Rule states over `carve.lint.rules`.
+     */
+    public function lint(bool $lint = true, array $rules = []): self
     {
+        LintRules::from($rules);
         $this->lint = $lint;
+        $this->rules = $rules;
 
         return $this;
     }
@@ -93,7 +105,7 @@ class ValidCarve implements ValidationRule
                     return;
                 }
             }
-            $findings = ($this->lint || $this->strict) ? Carve::lint($value) : [];
+            $findings = ($this->lint || $this->strict) ? Carve::lint($value, null, null, $this->rules) : [];
             if ($findings !== []) {
                 $fail($this->formatMessage($findings[0]->message));
             }

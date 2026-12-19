@@ -69,6 +69,7 @@ export default defineConfig({
             { text: 'Blade Directives', link: '/guide/blade-usage' },
             { text: 'Service Usage', link: '/guide/service-usage' },
             { text: 'Validation', link: '/guide/validation' },
+            { text: 'Lint Rules', link: '/guide/lint' },
             { text: 'Authoring in Laravel', link: '/guide/authoring' },
             { text: 'Tiptap Columns', link: '/guide/tiptap' },
           ],
