@@ -37,6 +37,11 @@ use MarkupCarve\LaravelCarve\Rules\ValidCarve;
 'body' => [ValidCarve::preset('comment')->lint(rules: ['plus-attach' => 'on'])],
 ```
 
+```php [Tiptap]
+$findings = $post->body->lint(['plus-attach' => 'on']);
+$findings = app(TiptapConverter::class)->lint($json, rules: ['plus-attach' => 'on']);
+```
+
 ```sh [Artisan]
 # A bare id turns the rule on; id=off turns it off.
 php artisan carve:lint resources/docs --rule=heading-marker-mixed --rule=bare-html-tag=off

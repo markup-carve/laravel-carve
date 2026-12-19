@@ -96,11 +96,13 @@ final class CarveDocument implements Arrayable, Jsonable, JsonSerializable
     }
 
     /**
+     * @param array<string, \MarkupCarve\Carve\Option\RuleState|bool|string> $rules Rule states over `carve.lint.rules`.
+     *
      * @return array<\MarkupCarve\Carve\Diagnostics\Diagnostic>
      */
-    public function lint(): array
+    public function lint(array $rules = []): array
     {
-        return app(TiptapConverter::class)->lint($this);
+        return app(TiptapConverter::class)->lint($this, $rules);
     }
 
     /**

@@ -13,6 +13,7 @@ use MarkupCarve\LaravelCarve\Rules\ValidCarve;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
 use MarkupCarve\LaravelCarve\Service\LintRules;
 use MarkupCarve\LaravelCarve\Tests\TestCase;
+use MarkupCarve\LaravelCarve\Tiptap\CarveDocument;
 use MarkupCarve\LaravelCarve\Tiptap\TiptapConverter;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -89,6 +90,8 @@ class LintRulesTest extends TestCase
         self::assertSame([], $this->codes(Carve::lint(self::MIXED, null, null, ['heading-marker-mixed' => 'off'])));
         self::assertSame([], $this->codes(Carve::lint(self::MIXED, rules: ['heading-marker-mixed' => 'off'])));
         self::assertSame([], $this->codes(app(TiptapConverter::class)->lint($html)));
+        self::assertSame(['bare-html-tag'], $this->codes(app(TiptapConverter::class)->lint($html, rules: ['bare-html-tag' => 'on'])));
+        self::assertSame(['bare-html-tag'], $this->codes(CarveDocument::from($html)->lint(['bare-html-tag' => 'on'])));
         self::assertFalse(Validator::make(['body' => self::MIXED], ['body' => [(new ValidCarve())->lint()]])->passes());
     }
 

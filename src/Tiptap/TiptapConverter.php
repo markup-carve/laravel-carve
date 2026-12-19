@@ -120,12 +120,13 @@ class TiptapConverter
      * Lint findings of the document's Carve source. `pointerFor()` gives the editor node of a finding's `path`.
      *
      * @param \MarkupCarve\LaravelCarve\Tiptap\CarveDocument|array<string, mixed>|string $document
+     * @param array<string, \MarkupCarve\Carve\Option\RuleState|bool|string> $rules Rule states over `carve.lint.rules`.
      *
      * @return array<\MarkupCarve\Carve\Diagnostics\Diagnostic>
      */
-    public function lint(CarveDocument|array|string $document): array
+    public function lint(CarveDocument|array|string $document, array $rules = []): array
     {
-        return $this->manager->lint($this->toCarve($document));
+        return $this->manager->lint($this->toCarve($document), rules: $rules);
     }
 
     /**

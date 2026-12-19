@@ -94,7 +94,7 @@ Event::listen(function (TiptapAttributesIgnored $event): void {
 | `plainText($doc, ?$profile)` | the plain text of the Carve source, as `Carve::toText($source, $profile)` gives it |
 | `markdown($doc, ?$profile)` | the Markdown export, as `Carve::toMarkdown($source, $profile)` gives it |
 | `html($doc, ?$profile)` | HTML, as `Carve::toHtml($source, $profile)` gives it |
-| `lint($doc)` | the findings of `Carve::lint($source)` |
+| `lint($doc, $rules = [])` | the findings of `Carve::lint($source)`, with `$rules` over `carve.lint.rules` ([Lint rules](lint.md)) |
 | `pointerFor($doc, $path)` | the JSON pointer of the editor node a finding's `path` came from |
 
 The exports go through the named converter profile, so raw HTML, URL policy and `heading_shift` apply as they do to a Carve column. `pointerFor()` turns a lint finding into an editor position:
