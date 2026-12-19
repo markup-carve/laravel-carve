@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.2.4 - 2026-12-19
+
+### Improvements
+
+- Require carve-php 0.2.3, which reads the Tiptap JSON that carve-grammars 0.2.9 saves (text in a `value` attribute, `carveMedia` figure lines) as well as the older shape. The Tiptap guide explains both shapes and `migrateProseMirrorJson` (#94).
+- Add the `carve.lint.rules` setting to turn lint rules on or off for `carve:lint`, `Carve::lint()`, `ValidCarve` and the Tiptap `lint()` methods, with per-call maps and `carve:lint --rule`. carve-php 0.2.3 turns eight style rules off by default; this setting turns them back on (#95).
+
 ## 0.2.3 - 2026-12-12
 
 ### Improvements
