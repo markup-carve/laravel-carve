@@ -13,9 +13,7 @@ use MarkupCarve\Carve\Ast\Node\Footnote;
 use MarkupCarve\Carve\Ast\Node\Heading;
 use MarkupCarve\Carve\Ast\Node\InlineExtension;
 use MarkupCarve\Carve\Ast\Node\InlineFootnote;
-use MarkupCarve\Carve\Ast\Node\Link;
 use MarkupCarve\Carve\Ast\Node\LinkReferenceDefinition;
-use MarkupCarve\Carve\Ast\Node\RawInline;
 use MarkupCarve\Carve\Ast\Node\Ruby;
 use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
 use MarkupCarve\Carve\Ast\Node\SnippetDefinition;
@@ -71,13 +69,17 @@ final class HeadingOutline implements ViewTransform
             return [];
         }
         $headings = [];
+        $targets = [];
         $total = [];
         foreach ((new NodeWalker($this->view))->filter(Heading::class) as $heading) {
             if ($heading instanceof Heading) {
                 $headings[] = $heading;
-                $total[$this->id($heading)] = ($total[$this->id($heading)] ?? 0) + 1;
+                $id = $this->id($heading);
+                $targets[$id] ??= $heading;
+                $total[$id] = ($total[$id] ?? 0) + 1;
             }
         }
+        unset($targets['']);
         $rendered = $this->rendered($html);
         $definitions = null;
         $next = [];
@@ -91,21 +93,17 @@ final class HeadingOutline implements ViewTransform
             if ($id !== '' && count($found) === $total[$id]) {
                 $position = $next[$id] = ($next[$id] ?? -1) + 1;
                 $inner = $found[$position];
-                // A link in raw HTML could take the place of a label.
-                $raw = (new NodeWalker($heading))->filter(RawInline::class)->valid();
-                $labels = $raw ? [] : $this->linkLabels($inner);
             } else {
                 $definitions ??= $this->definitions($this->view);
                 $page = Carve::render($this->view->withChildren([$heading, ...$definitions]), $this->single);
                 $inner = $this->rendered($page)[$id][0] ?? null;
-                $labels = [];
             }
             if ($inner === null) {
                 continue;
             }
             $outline[] = [
                 'level' => $heading->level,
-                'text' => trim($this->text($heading, $labels)),
+                'text' => trim($this->text($heading, $targets)),
                 'html' => $inner,
                 'id' => $id,
             ];
@@ -152,42 +150,21 @@ final class HeadingOutline implements ViewTransform
         return $rendered;
     }
 
-    /**
-     * The visible text of the links to a target on the same page, by target id and in order.
-     *
-     * @return array<string, list<string>>
-     */
-    private function linkLabels(string $html): array
-    {
-        preg_match_all('~(?=<a((?:' . self::ATTRIBUTE . ')*)>(.*?)</a>)~s', $html, $links, PREG_SET_ORDER);
-        $labels = [];
-        foreach ($links as [, $attributes, $label]) {
-            if (preg_match('~\shref="#([^"]*)"~', $attributes, $target) === 1) {
-                $labels[rawurldecode($this->decoded($target[1]))][] = $this->decoded(strip_tags($label));
-            }
-        }
-
-        return $labels;
-    }
-
     private function decoded(string $html): string
     {
         return html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8');
     }
 
     /**
-     * `Carve::plainText()` with the label a cross-reference shows and the punctuation the render writes.
+     * `Carve::plainText()` with the text of the heading a cross-reference names and the punctuation the render writes.
      *
      * @param \MarkupCarve\Carve\Ast\Node $node
-     * @param array<string, list<string>> $labels Each link of the heading takes the next label of its target.
+     * @param array<string, \MarkupCarve\Carve\Ast\Node\Heading> $targets Empty inside a target, as on the page.
      */
-    private function text(Node $node, array &$labels): string
+    private function text(Node $node, array $targets): string
     {
         if ($node instanceof Xref) {
-            return $this->label($node->key, $labels);
-        }
-        if ($node instanceof Link && str_starts_with($node->href ?? '', '#')) {
-            $this->label(rawurldecode(substr($node->href ?? '', 1)), $labels);
+            return isset($targets[$node->key]) ? $this->text($targets[$node->key], []) : '';
         }
         if ($node instanceof SmartPunctuation && !$this->single->smartTypography) {
             return $node->source;
@@ -200,22 +177,9 @@ final class HeadingOutline implements ViewTransform
         }
         $text = '';
         foreach ($children as $child) {
-            $text .= $this->text($child, $labels);
+            $text .= $this->text($child, $targets);
         }
 
         return $text;
-    }
-
-    /**
-     * @param string $target
-     * @param array<string, list<string>> $labels
-     */
-    private function label(string $target, array &$labels): string
-    {
-        if (!isset($labels[$target])) {
-            return '';
-        }
-
-        return array_shift($labels[$target]) ?? '';
     }
 }

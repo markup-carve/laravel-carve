@@ -242,6 +242,15 @@ class HostIntegrationTest extends TestCase
                     $entry('See One', 'See <a href="#a">One</a>' . $note(1), 'See'),
                 ],
             ],
+            'cross-reference in a link' => [
+                "{#a}\n= One\n\n= See [</#a>](u) [foo](#a)", [], [
+                    $entry('One', 'One', 'a'),
+                    $entry('See One foo', 'See <a href="u">One</a> <a href="#a">foo</a>', 'See-foo'),
+                ],
+            ],
+            'unknown reference named like a note' => [
+                '= See^[Note] </#fn1>', [], [$entry('See', 'See' . $note(1) . ' &lt;/#fn1&gt;', 'See')],
+            ],
             'link in a comment before an unknown reference' => [
                 '= See `<!-- <a href="#x">Raw</a> -->`{=html}</#x>',
                 ['rawHtml' => true],
@@ -252,7 +261,7 @@ class HostIntegrationTest extends TestCase
                     'rawHtml' => true,
                 ], [
                     $entry('One', 'One', 'a'),
-                    $entry('', '<!-- <a href="#a">Raw</a> --><a href="#a">One</a>', 's'),
+                    $entry('One', '<!-- <a href="#a">Raw</a> --><a href="#a">One</a>', 's'),
                 ],
             ],
             'link in a comment without ids' => [
@@ -261,7 +270,7 @@ class HostIntegrationTest extends TestCase
                     'rawHtml' => true,
                 ], [
                     $entry('One', 'One', 'a'),
-                    $entry('Two', 'Two <!-- <a href="#a">Raw</a> -->&lt;/#a&gt;', ''),
+                    $entry('Two One', 'Two <!-- <a href="#a">Raw</a> -->&lt;/#a&gt;', ''),
                 ],
             ],
             'heading in a comment' => [
