@@ -236,6 +236,17 @@ class HostIntegrationTest extends TestCase
                 ['rawHtml' => true],
                 [$entry('One', 'One', 'One')],
             ],
+            'cross-reference before a note' => [
+                "{#a}\n= One\n\n= See </#a>^[Note]", [], [
+                    $entry('One', 'One', 'a'),
+                    $entry('See One', 'See <a href="#a">One</a>' . $note(1), 'See'),
+                ],
+            ],
+            'link in a comment before an unknown reference' => [
+                '= See `<!-- <a href="#x">Raw</a> -->`{=html}</#x>',
+                ['rawHtml' => true],
+                [$entry('See', 'See <!-- <a href="#x">Raw</a> -->&lt;/#x&gt;', 'See')],
+            ],
             'link in a comment' => [
                 "{#a}\n= One\n\n= `<!-- <a href=\"#a\">Raw</a> -->`{=html}</#a>", [
                     'rawHtml' => true,

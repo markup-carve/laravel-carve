@@ -15,6 +15,7 @@ use MarkupCarve\Carve\Ast\Node\InlineExtension;
 use MarkupCarve\Carve\Ast\Node\InlineFootnote;
 use MarkupCarve\Carve\Ast\Node\Link;
 use MarkupCarve\Carve\Ast\Node\LinkReferenceDefinition;
+use MarkupCarve\Carve\Ast\Node\RawInline;
 use MarkupCarve\Carve\Ast\Node\Ruby;
 use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
 use MarkupCarve\Carve\Ast\Node\SnippetDefinition;
@@ -90,7 +91,9 @@ final class HeadingOutline implements ViewTransform
             if ($id !== '' && count($found) === $total[$id]) {
                 $position = $next[$id] = ($next[$id] ?? -1) + 1;
                 $inner = $found[$position];
-                $labels = $this->linkLabels($inner);
+                // A link in raw HTML could take the place of a label.
+                $raw = (new NodeWalker($heading))->filter(RawInline::class)->valid();
+                $labels = $raw ? [] : $this->linkLabels($inner);
             } else {
                 $definitions ??= $this->definitions($this->view);
                 $page = Carve::render($this->view->withChildren([$heading, ...$definitions]), $this->single);
@@ -100,15 +103,9 @@ final class HeadingOutline implements ViewTransform
             if ($inner === null) {
                 continue;
             }
-            $text = $this->text($heading, $labels);
-            if (array_filter($labels) !== []) {
-                // A link in raw HTML may have taken the place of a label.
-                $labels = [];
-                $text = $this->text($heading, $labels);
-            }
             $outline[] = [
                 'level' => $heading->level,
-                'text' => trim($text),
+                'text' => trim($this->text($heading, $labels)),
                 'html' => $inner,
                 'id' => $id,
             ];
