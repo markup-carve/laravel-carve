@@ -17,6 +17,7 @@ use Illuminate\View\Factory;
 use InvalidArgumentException;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
+use MarkupCarve\Carve\Extension\Name;
 use MarkupCarve\Carve\Output\OutputWriter;
 use MarkupCarve\LaravelCarve\Commands\ConvertCommand;
 use MarkupCarve\LaravelCarve\Commands\FormatCommand;
@@ -190,7 +191,7 @@ class LaravelCarveServiceProvider extends ServiceProvider
         foreach ($extensionConfig as $entry) {
             if (
                 !is_string($entry) && !is_array($entry)
-                && !$entry instanceof ExtensionDefinition && !$entry instanceof ExtensionProvider
+                && !$entry instanceof ExtensionDefinition && !$entry instanceof ExtensionProvider && !$entry instanceof Name
             ) {
                 throw new InvalidArgumentException('Carve extensions must be names, configuration arrays or Carve definitions.');
             }

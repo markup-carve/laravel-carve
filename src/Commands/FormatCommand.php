@@ -6,6 +6,7 @@ namespace MarkupCarve\LaravelCarve\Commands;
 
 use Illuminate\Console\Command;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
+use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Finder\Finder;
 
 class FormatCommand extends Command
@@ -61,7 +62,7 @@ class FormatCommand extends Command
 
                 continue;
             }
-            $this->output->write($formatted);
+            $this->output->write($formatted, false, OutputInterface::OUTPUT_RAW);
         }
 
         if ($unformatted > 0) {

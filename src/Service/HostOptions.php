@@ -84,6 +84,9 @@ final readonly class HostOptions
             smartTypography: $this->boolean('smartTypography', true),
             strictLosses: $this->boolean('strictLosses', false),
             urlPolicy: $this->urlPolicy(),
+            extensions: $this->extensions(),
+            profile: RenderProfile::from($this->string('profile', 'full')),
+            social: $target === 'markdown' ? $this->social() : OptionDefault::Unset,
             headingShift: $target === 'markdown' ? $this->integer('headingShift', 0) : OptionDefault::Unset,
         );
     }
@@ -166,7 +169,7 @@ final readonly class HostOptions
         return $extensions;
     }
 
-    private function includes(): ?Includes
+    public function includes(): ?Includes
     {
         $value = $this->values['includes'] ?? null;
         if ($value === null) {

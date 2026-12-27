@@ -8,6 +8,8 @@ use Illuminate\Console\Command;
 use InvalidArgumentException;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
 use MarkupCarve\LaravelCarve\Service\LintRules;
+use MarkupCarve\LaravelCarve\Service\SourcePositions;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Finder\Finder;
 
 class LintCommand extends Command
@@ -55,32 +57,24 @@ class LintCommand extends Command
 
                 continue;
             }
+            $positions = [];
             $path = $includeRoot === null ? $file : ((string)realpath($file) ?: $file);
             foreach ($carve->lint($source, $includeRoot, $includeRoot === null ? null : $path, $rules) as $warning) {
                 $location = $warning->file ?? $path;
                 if ($includeRoot !== null && $warning->file !== null) {
-                    $location = $includeRoot . '/' . $warning->file;
+                    $location = rtrim($includeRoot, '/') . '/' . $warning->file;
                 }
-                $warningSource = $source;
-                if ($includeRoot !== null && $warning->file !== null) {
-                    $candidate = realpath($includeRoot . '/' . $warning->file);
-                    if (
-                        $candidate !== false && is_file($candidate)
-                        && str_starts_with($candidate, $includeRoot . '/')
-                    ) {
-                        $included = file_get_contents($candidate);
-                        if ($included !== false) {
-                            $warningSource = $included;
-                        }
-                    }
-                }
-                $before = substr($warningSource, 0, max(0, $warning->range === null ? 0 : $warning->range->startOffset));
-                $line = substr_count($before, "\n") + 1;
-                $lastBreak = strrpos($before, "\n");
-                $column = strlen($before) - ($lastBreak === false ? -1 : $lastBreak);
+                $positions[$location] ??= new SourcePositions(
+                    $this->includedSource($warning->file, $includeRoot) ?? $source,
+                );
+                ['line' => $line, 'column' => $column] = $positions[$location]->at($warning->range->startOffset ?? 0);
                 // A file that is both linted and included by another one would report twice.
                 $rows["{$location}:{$line}:{$column}\0{$warning->code->value}\0{$warning->message}"] =
-                    ["{$location}:{$line}:{$column}", $warning->code->value, $warning->message];
+                    [
+                        OutputFormatter::escape("{$location}:{$line}:{$column}"),
+                        $warning->code->value,
+                        OutputFormatter::escape($warning->message),
+                    ];
             }
         }
 
@@ -95,6 +89,20 @@ class LintCommand extends Command
         $this->components->error(sprintf('%d Carve problem(s) found.', count($rows)));
 
         return self::FAILURE;
+    }
+
+    private function includedSource(?string $file, ?string $includeRoot): ?string
+    {
+        if ($file === null || $includeRoot === null) {
+            return null;
+        }
+        $candidate = realpath($includeRoot . '/' . $file);
+        if ($candidate === false || !is_file($candidate) || !str_starts_with($candidate, rtrim($includeRoot, '/') . '/')) {
+            return null;
+        }
+        $source = file_get_contents($candidate);
+
+        return $source === false ? null : $source;
     }
 
     /**

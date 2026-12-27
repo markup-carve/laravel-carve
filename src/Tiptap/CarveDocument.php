@@ -9,6 +9,7 @@ use Illuminate\Contracts\Support\Jsonable;
 use InvalidArgumentException;
 use JsonException;
 use JsonSerializable;
+use stdClass;
 
 /**
  * A Tiptap (ProseMirror) document as the editor saved it. The JSON is kept unchanged; the Carve views go through
@@ -130,14 +131,34 @@ final class CarveDocument implements Arrayable, Jsonable, JsonSerializable
             return $this->json;
         }
 
-        return json_encode($this->document, $options | JSON_THROW_ON_ERROR);
+        return json_encode($this->jsonSerialize(), $options | JSON_THROW_ON_ERROR);
     }
 
     /**
+     * `toArray()` with each object that an array would encode as a JSON list kept as an object.
+     *
      * @return array<string, mixed>
      */
     public function jsonSerialize(): array
     {
-        return $this->document;
+        if ($this->json === null) {
+            return $this->document;
+        }
+        $document = [];
+        foreach (get_object_vars((object)json_decode($this->json, false, 512, JSON_THROW_ON_ERROR)) as $key => $value) {
+            $document[$key] = self::encodable($value);
+        }
+
+        return $document;
+    }
+
+    private static function encodable(mixed $value): mixed
+    {
+        if (!is_array($value) && !$value instanceof stdClass) {
+            return $value;
+        }
+        $items = array_map(self::encodable(...), (array)$value);
+
+        return $value instanceof stdClass && array_is_list($items) ? (object)$items : $items;
     }
 }

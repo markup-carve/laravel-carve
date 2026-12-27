@@ -11,9 +11,10 @@ This package renders [Carve](https://markup-carve.github.io/carve/) markup in La
 
 @verbatim
 <code-snippet name="Rendering Carve" lang="blade">
-@carve($post->body)
-@carve($comment->body, 'comment')
-<x-carve :source="$post->body" profile="comment" />
+@carve($source)
+@carve($source, 'comment')
+<x-carve :source="$source" profile="comment" />
+{{ $post->body }} {{-- an AsCarve attribute is rendered HTML already; do not pass it to @carve --}}
 </code-snippet>
 
 <code-snippet name="Storing and validating Carve" lang="php">
