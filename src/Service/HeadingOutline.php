@@ -27,8 +27,9 @@ use MarkupCarve\Carve\Options;
 
 /**
  * The headings of one page render. Register `extension()` first, so it sees the resolved view before other transforms add
- * numbers or links to a heading. The inner HTML of a heading with an id is read from the page, so notes, section numbers
- * and references are the same in both. A heading without an id cannot be found there and is rendered on its own.
+ * numbers or links to a heading. The inner HTML of a heading is read from the page by its id, so notes, section numbers and
+ * references are the same in both. A heading the page does not name for certain (no id, or raw HTML with the same id) is
+ * rendered on its own.
  *
  * @internal
  */
@@ -68,31 +69,46 @@ final class HeadingOutline implements ViewTransform
         if ($this->view === null) {
             return [];
         }
-        $rendered = null;
+        $headings = [];
+        $total = [];
+        foreach ((new NodeWalker($this->view))->filter(Heading::class) as $heading) {
+            if ($heading instanceof Heading) {
+                $headings[] = $heading;
+                $total[$this->id($heading)] = ($total[$this->id($heading)] ?? 0) + 1;
+            }
+        }
+        $rendered = $this->rendered($html);
         $definitions = null;
         $next = [];
         $outline = [];
-        foreach ((new NodeWalker($this->view))->filter(Heading::class) as $heading) {
-            if (!$heading instanceof Heading) {
+        foreach ($headings as $heading) {
+            $id = $this->id($heading);
+            $found = $rendered[$id] ?? [];
+            if ($id !== '' && $found === []) {
                 continue;
             }
-            $id = $this->id($heading);
-            if ($id === '') {
+            if ($id !== '' && count($found) === $total[$id]) {
+                $position = $next[$id] = ($next[$id] ?? -1) + 1;
+                $inner = $found[$position];
+                $labels = $this->linkLabels($inner);
+            } else {
                 $definitions ??= $this->definitions($this->view);
                 $page = Carve::render($this->view->withChildren([$heading, ...$definitions]), $this->single);
-                $inner = $this->rendered($page)[''][0] ?? null;
-            } else {
-                $rendered ??= $this->rendered($html);
-                $position = $next[$id] = ($next[$id] ?? -1) + 1;
-                $inner = $rendered[$id][$position] ?? null;
+                $inner = $this->rendered($page)[$id][0] ?? null;
+                $labels = [];
             }
             if ($inner === null) {
                 continue;
             }
-            $labels = $this->linkLabels($inner);
+            $text = $this->text($heading, $labels);
+            if (array_filter($labels) !== []) {
+                // A link in raw HTML may have taken the place of a label.
+                $labels = [];
+                $text = $this->text($heading, $labels);
+            }
             $outline[] = [
                 'level' => $heading->level,
-                'text' => trim($this->text($heading, $labels)),
+                'text' => trim($text),
                 'html' => $inner,
                 'id' => $id,
             ];
@@ -119,7 +135,8 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
-     * The inner HTML of the page's headings by id, each list in page order.
+     * The inner HTML of the page's headings by id, each list in page order. The lookahead keeps an unclosed raw heading from
+     * hiding the next one.
      *
      * @return array<string, list<string>>
      */
@@ -127,29 +144,15 @@ final class HeadingOutline implements ViewTransform
     {
         $attribute = self::ATTRIBUTE;
         // A section takes the id of its heading, and a level above 6 is a `<div role="heading">`.
-        $pattern = "~(?:<section((?:{$attribute})*)>\\s*)?<(?:(h[1-6])((?:{$attribute})*)|(div)((?:{$attribute})*?\\srole=\"heading\"(?:{$attribute})*))>(.*?)</(?:\\2|\\4)>~s";
-        $elements = $this->elements($html);
-        preg_match_all($pattern, $elements, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        $pattern = "~(?=(?:<section((?:{$attribute})*)>\\s*)?<(?:(h[1-6])((?:{$attribute})*)|(div)((?:{$attribute})*?\\srole=\"heading\"(?:{$attribute})*))>(.*?)</(?:\\2|\\4)>)~s";
+        preg_match_all($pattern, $html, $matches, PREG_SET_ORDER);
         $rendered = [];
         foreach ($matches as $match) {
-            $attributes = $match[3][0] . $match[5][0] . $match[1][0];
-            $id = preg_match('~\sid="([^"]*)"~', $attributes, $found) === 1 ? $this->decoded($found[1]) : '';
-            $rendered[$id][] = substr($html, $match[6][1], strlen($match[6][0]));
+            $id = preg_match('~\sid="([^"]*)"~', $match[3] . $match[5] . $match[1], $found) === 1 ? $this->decoded($found[1]) : '';
+            $rendered[$id][] = $match[6];
         }
 
         return $rendered;
-    }
-
-    /**
-     * Trusted raw HTML may hold tags that are not elements of the page. Blanks keep the offsets.
-     */
-    private function elements(string $html): string
-    {
-        return preg_replace_callback(
-            '~<!--.*?-->|<(script|style|template|textarea)(?=[\s/>]).*?</\1(?=[\s/>])[^>]*>~si',
-            static fn (array $match): string => str_repeat(' ', strlen($match[0])),
-            $html,
-        ) ?? $html;
     }
 
     /**
@@ -159,7 +162,7 @@ final class HeadingOutline implements ViewTransform
      */
     private function linkLabels(string $html): array
     {
-        preg_match_all('~<a((?:' . self::ATTRIBUTE . ')*)>(.*?)</a>~s', $this->elements($html), $links, PREG_SET_ORDER);
+        preg_match_all('~(?=<a((?:' . self::ATTRIBUTE . ')*)>(.*?)</a>)~s', $html, $links, PREG_SET_ORDER);
         $labels = [];
         foreach ($links as [, $attributes, $label]) {
             if (preg_match('~\shref="#([^"]*)"~', $attributes, $target) === 1) {

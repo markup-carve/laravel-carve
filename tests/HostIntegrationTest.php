@@ -221,13 +221,18 @@ class HostIntegrationTest extends TestCase
                     $entry('A', 'A <textarea>test</textarea>', 'A'),
                 ],
             ],
-            'heading after a custom element' => [
-                "```=html\n<script-box></script-box>\n```\n\n= One\n\n```=html\n<script></script>\n```",
+            'unclosed heading in a comment' => [
+                "```=html\n<!-- <h1 id=\"x\"> -->\n```\n\n= /One/",
                 ['rawHtml' => true],
-                [$entry('One', 'One', 'One')],
+                [$entry('One', '<em>One</em>', 'One')],
             ],
-            'heading after a closing tag with a space' => [
-                "```=html\n<script></script >\n```\n\n= One\n\n```=html\n<script></script>\n```",
+            'heading in nested templates' => [
+                "```=html\n<template><template></template ><h1 id=\"One\">Raw</h1></template>\n```\n\n= /One/",
+                ['rawHtml' => true],
+                [$entry('One', '<em>One</em>', 'One')],
+            ],
+            'heading after a raw element' => [
+                "```=html\n<script-box></script-box>\n```\n\n= One\n\n```=html\n<script></script>\n```",
                 ['rawHtml' => true],
                 [$entry('One', 'One', 'One')],
             ],
@@ -236,7 +241,16 @@ class HostIntegrationTest extends TestCase
                     'rawHtml' => true,
                 ], [
                     $entry('One', 'One', 'a'),
-                    $entry('One', '<!-- <a href="#a">Raw</a> --><a href="#a">One</a>', 's'),
+                    $entry('', '<!-- <a href="#a">Raw</a> --><a href="#a">One</a>', 's'),
+                ],
+            ],
+            'link in a comment without ids' => [
+                "{#a}\n= One\n\n= Two `<!-- <a href=\"#a\">Raw</a> -->`{=html}</#a>", [
+                    'headingIds' => 'off',
+                    'rawHtml' => true,
+                ], [
+                    $entry('One', 'One', 'a'),
+                    $entry('Two', 'Two <!-- <a href="#a">Raw</a> -->&lt;/#a&gt;', ''),
                 ],
             ],
             'heading in a comment' => [
