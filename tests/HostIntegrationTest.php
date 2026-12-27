@@ -221,6 +221,16 @@ class HostIntegrationTest extends TestCase
                     $entry('A', 'A <textarea>test</textarea>', 'A'),
                 ],
             ],
+            'heading after a custom element' => [
+                "```=html\n<script-box></script-box>\n```\n\n= One\n\n```=html\n<script></script>\n```",
+                ['rawHtml' => true],
+                [$entry('One', 'One', 'One')],
+            ],
+            'heading after a closing tag with a space' => [
+                "```=html\n<script></script >\n```\n\n= One\n\n```=html\n<script></script>\n```",
+                ['rawHtml' => true],
+                [$entry('One', 'One', 'One')],
+            ],
             'link in a comment' => [
                 "{#a}\n= One\n\n= `<!-- <a href=\"#a\">Raw</a> -->`{=html}</#a>", [
                     'rawHtml' => true,

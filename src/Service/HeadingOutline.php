@@ -146,7 +146,7 @@ final class HeadingOutline implements ViewTransform
     private function elements(string $html): string
     {
         return preg_replace_callback(
-            '~<!--.*?-->|<(script|style|template|textarea)\b.*?</\1>~si',
+            '~<!--.*?-->|<(script|style|template|textarea)(?=[\s/>]).*?</\1(?=[\s/>])[^>]*>~si',
             static fn (array $match): string => str_repeat(' ', strlen($match[0])),
             $html,
         ) ?? $html;
