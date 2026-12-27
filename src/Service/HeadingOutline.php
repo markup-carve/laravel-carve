@@ -128,12 +128,7 @@ final class HeadingOutline implements ViewTransform
         $attribute = self::ATTRIBUTE;
         // A section takes the id of its heading, and a level above 6 is a `<div role="heading">`.
         $pattern = "~(?:<section((?:{$attribute})*)>\\s*)?<(?:(h[1-6])((?:{$attribute})*)|(div)((?:{$attribute})*?\\srole=\"heading\"(?:{$attribute})*))>(.*?)</(?:\\2|\\4)>~s";
-        // Trusted raw HTML may hold heading tags that are not elements of the page. Blanks keep the offsets.
-        $elements = preg_replace_callback(
-            '~<!--.*?-->|<(script|style|template|textarea)\b.*?</\1>~si',
-            static fn (array $match): string => str_repeat(' ', strlen($match[0])),
-            $html,
-        ) ?? $html;
+        $elements = $this->elements($html);
         preg_match_all($pattern, $elements, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
         $rendered = [];
         foreach ($matches as $match) {
@@ -146,13 +141,25 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
+     * Trusted raw HTML may hold tags that are not elements of the page. Blanks keep the offsets.
+     */
+    private function elements(string $html): string
+    {
+        return preg_replace_callback(
+            '~<!--.*?-->|<(script|style|template|textarea)\b.*?</\1>~si',
+            static fn (array $match): string => str_repeat(' ', strlen($match[0])),
+            $html,
+        ) ?? $html;
+    }
+
+    /**
      * The visible text of the links to a target on the same page, by target id and in order.
      *
      * @return array<string, list<string>>
      */
     private function linkLabels(string $html): array
     {
-        preg_match_all('~<a((?:' . self::ATTRIBUTE . ')*)>(.*?)</a>~s', $html, $links, PREG_SET_ORDER);
+        preg_match_all('~<a((?:' . self::ATTRIBUTE . ')*)>(.*?)</a>~s', $this->elements($html), $links, PREG_SET_ORDER);
         $labels = [];
         foreach ($links as [, $attributes, $label]) {
             if (preg_match('~\shref="#([^"]*)"~', $attributes, $target) === 1) {

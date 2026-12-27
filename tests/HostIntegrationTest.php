@@ -221,6 +221,14 @@ class HostIntegrationTest extends TestCase
                     $entry('A', 'A <textarea>test</textarea>', 'A'),
                 ],
             ],
+            'link in a comment' => [
+                "{#a}\n= One\n\n= `<!-- <a href=\"#a\">Raw</a> -->`{=html}</#a>", [
+                    'rawHtml' => true,
+                ], [
+                    $entry('One', 'One', 'a'),
+                    $entry('One', '<!-- <a href="#a">Raw</a> --><a href="#a">One</a>', 's'),
+                ],
+            ],
             'heading in a comment' => [
                 "```=html\n<!-- <h1 id=\"Two\">Raw</h1> -->\n```\n\n= /Two/",
                 ['rawHtml' => true],
