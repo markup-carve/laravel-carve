@@ -6,6 +6,7 @@ namespace MarkupCarve\LaravelCarve\Service;
 
 use MarkupCarve\Carve\Ast\Node;
 use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Ast\Node\Footnote;
 use MarkupCarve\Carve\Ast\Node\Heading;
 use MarkupCarve\Carve\Ast\Node\InlineExtension;
 use MarkupCarve\Carve\Ast\Node\InlineFootnote;
@@ -15,65 +16,106 @@ use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
 use MarkupCarve\Carve\Ast\Node\Xref;
 use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Carve;
+use MarkupCarve\Carve\Extension\ExtensionDefinition;
+use MarkupCarve\Carve\Extension\ViewTransform;
 
 /**
- * The headings of a rendered page. Their HTML is read from the page, so notes, section numbers and references are the
+ * The headings of one page render. Register `extension()` first, so it sees the resolved view before other transforms add
+ * numbers or links to a heading. The inner HTML is read from the page, so notes, section numbers and references are the
  * same in both; a heading the render did not write has no entry.
  *
  * @internal
  */
-final readonly class HeadingOutline
+final class HeadingOutline implements ViewTransform
 {
     /**
      * @var string
      */
     private const ATTRIBUTE = '\s[^\s"=>]+(?:="[^"]*")?';
 
-    public function __construct(private int $shift, private bool $smartTypography)
+    private ?Document $view = null;
+
+    public function __construct(private readonly bool $smartTypography)
     {
     }
 
+    public function extension(): ExtensionDefinition
+    {
+        return new ExtensionDefinition('laravelCarve.outline', '1', documentTransform: $this);
+    }
+
+    public function transform(Document $view): Document
+    {
+        return $this->view = $view;
+    }
+
     /**
+     * @param string $html The page of the render.
+     *
      * @return list<array{level: int, text: string, html: string, id: string}>
      */
-    public function of(Document $tree, string $html): array
+    public function of(string $html): array
     {
-        $headings = [];
-        $withoutId = 0;
-        foreach ((new NodeWalker($tree))->filter(Heading::class) as $node) {
-            if ($node instanceof Heading) {
-                $id = $node->attrs->id ?? $node->generatedId ?? '';
-                $withoutId += $id === '' ? 1 : 0;
-                $headings[] = [$node, $id];
-            }
-        }
+        $headings = $this->headings();
         if ($headings === []) {
             return [];
         }
-
         $rendered = $this->rendered($html);
-        // Only the order names a heading without an id, and raw HTML may add headings of its own.
-        $ordered = count($rendered[''] ?? []) === $withoutId;
+        // Only the order names a heading without an id, and raw HTML or a note may add headings to the page.
+        $ordered = count($rendered[''] ?? []) === count(array_filter($headings, fn (Heading $node): bool => $this->id($node) === ''));
+        $next = [];
         $outline = [];
-        foreach ($headings as [$heading, $id]) {
-            $queue = $rendered[$id] ?? [];
-            $inner = array_shift($queue);
-            if ($inner === null) {
+        foreach ($headings as $heading) {
+            $id = $this->id($heading);
+            $position = $next[$id] = ($next[$id] ?? -1) + 1;
+            $inner = $rendered[$id][$position] ?? null;
+            if ($inner === null && ($id !== '' || !isset($rendered['']))) {
                 continue;
             }
-            $rendered[$id] = $queue;
-            $labels = $this->linkLabels($inner);
+            $exact = $inner !== null && ($id !== '' || $ordered);
+            $labels = $exact ? $this->linkLabels($inner) : [];
             $text = trim($this->text($heading, $labels));
             $outline[] = [
-                // The page renders the shifted level (C2-H-208), so the TOC reports it.
-                'level' => $heading->level + $this->shift,
+                'level' => $heading->level,
                 'text' => $text,
-                'html' => $id !== '' || $ordered ? $inner : htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+                'html' => $exact ? $inner : htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
                 'id' => $id,
             ];
         }
 
         return $outline;
+    }
+
+    /**
+     * The headings of the view in order. A note is written at the end of the page or not at all, so a heading in one is
+     * listed only when its id can name it.
+     *
+     * @return list<\MarkupCarve\Carve\Ast\Node\Heading>
+     */
+    private function headings(): array
+    {
+        if ($this->view === null) {
+            return [];
+        }
+        $inNote = [];
+        foreach ((new NodeWalker($this->view))->filter(Footnote::class) as $note) {
+            foreach ((new NodeWalker($note))->filter(Heading::class) as $node) {
+                $inNote[spl_object_id($node)] = true;
+            }
+        }
+        $headings = [];
+        foreach ((new NodeWalker($this->view))->filter(Heading::class) as $node) {
+            if ($node instanceof Heading && ($this->id($node) !== '' || !isset($inNote[spl_object_id($node)]))) {
+                $headings[] = $node;
+            }
+        }
+
+        return $headings;
+    }
+
+    private function id(Heading $heading): string
+    {
+        return $heading->attrs->id ?? $heading->generatedId ?? '';
     }
 
     /**
@@ -85,7 +127,9 @@ final readonly class HeadingOutline
     {
         $attribute = self::ATTRIBUTE;
         // A section takes the id of its heading, and a level above 6 is a `<div role="heading">`.
-        $pattern = "~(?:<section((?:{$attribute})*)>\\s*)?<(?:(h[1-6])((?:{$attribute})*)|(div)(\\srole=\"heading\"(?:{$attribute})*))>(.*?)</(?:\\2|\\4)>~s";
+        $pattern = "~(?:<section((?:{$attribute})*)>\\s*)?<(?:(h[1-6])((?:{$attribute})*)|(div)((?:{$attribute})*?\\srole=\"heading\"(?:{$attribute})*))>(.*?)</(?:\\2|\\4)>~s";
+        // Trusted raw HTML may hold heading tags that are not elements of the page.
+        $html = preg_replace('~<!--.*?-->|<(script|style|template|textarea)\b.*?</\1>~si', '', $html) ?? $html;
         preg_match_all($pattern, $html, $matches, PREG_SET_ORDER);
         $rendered = [];
         foreach ($matches as $match) {
@@ -156,11 +200,10 @@ final readonly class HeadingOutline
      */
     private function label(string $target, array &$labels): string
     {
-        $label = $labels[$target][0] ?? '';
-        if ($label !== '') {
-            $labels[$target] = array_slice($labels[$target], 1);
+        if (!isset($labels[$target])) {
+            return '';
         }
 
-        return $label;
+        return array_shift($labels[$target]) ?? '';
     }
 }

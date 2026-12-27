@@ -195,6 +195,29 @@ class HostIntegrationTest extends TestCase
                 ['headingIds' => 'off', 'rawHtml' => true],
                 [$entry('Two', 'Two', '')],
             ],
+            'snippet in a heading' => [
+                '{$name}: Carve' . "\n\n" . '= Hello {{ $name }}', [], [
+                    $entry('Hello Carve', 'Hello Carve', 'Hello-Carve'),
+                ],
+            ],
+            'image link before a cross-reference' => [
+                "{#a}\n= One\n\n{#b}\n= </#a> [![pic](u)](#a) </#a>", [], [
+                    $entry('One', 'One', 'a'),
+                    $entry('One pic One', '<a href="#a">One</a> <a href="#a"><img src="u" alt="pic"></a> <a href="#a">One</a>', 'b'),
+                ],
+            ],
+            'unused note without ids' => [
+                "[^a]: = NotShown\n\n= /Title/", [
+                    'headingIds' => 'off',
+                ], [
+                    $entry('Title', '<em>Title</em>', ''),
+                ],
+            ],
+            'heading in a comment' => [
+                "```=html\n<!-- <h1 id=\"Two\">Raw</h1> -->\n```\n\n= /Two/",
+                ['rawHtml' => true],
+                [$entry('Two', '<em>Two</em>', 'Two')],
+            ],
             'plain punctuation' => ['= A -- B', ['smartTypography' => false], [$entry('A -- B', 'A -- B', 'A-B')]],
             'degraded heading' => ['= Hi', ['profile' => 'comment'], []],
         ];
@@ -236,9 +259,16 @@ class HostIntegrationTest extends TestCase
         chdir($directory . '/docs');
         try {
             self::assertSame([], (new CarveManager([]))->lint($source, $directory, 'main.crv'));
+            self::assertCount(1, (new CarveManager([]))->lint("{{ main.crv }}\n", $directory, './main.crv'));
         } finally {
             chdir($previous);
         }
+    }
+
+    public function testTocKeepsALevelAboveSixInARoundtripRender(): void
+    {
+        $toc = (new CarveConverter(['roundtrip' => true, 'headingShift' => 1]))->render('====== Test')->toc();
+        self::assertSame([['level' => 7, 'text' => 'Test', 'html' => 'Test', 'id' => 'Test']], $toc);
     }
 
     public function testACustomResolverIsAskedOnceAndLocatesItsOwnWarnings(): void

@@ -22,7 +22,6 @@ use MarkupCarve\Carve\Include\IncludeDependency;
 use MarkupCarve\Carve\Options;
 use MarkupCarve\Carve\Output\OutputWriter;
 use MarkupCarve\Carve\Output\WriterRegistry;
-use MarkupCarve\Carve\RenderResult;
 use MarkupCarve\LaravelCarve\RenderedCarve;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -170,10 +169,18 @@ class CarveConverter implements CarveConverterInterface
      * @param array<string, mixed> $options
      *
      * @throws \MarkupCarve\Carve\CarveRenderError For a render loss under `strictLosses`.
+     *
+     * @return array{\MarkupCarve\Carve\RenderResult, list<array{level: int, text: string, html: string, id: string}>}
      */
-    private static function renderSource(string $source, array $options): RenderResult
+    private static function renderSource(string $source, array $options): array
     {
-        $renderOptions = (new HostOptions(self::withTocRenderers($options)))->render();
+        $options = self::withTocRenderers($options);
+        $outline = new HeadingOutline(($options['smartTypography'] ?? true) !== false);
+        $extensions = $options['extensions'] ?? [];
+        if (is_array($extensions)) {
+            $options['extensions'] = [$outline->extension(), ...$extensions];
+        }
+        $renderOptions = (new HostOptions($options))->render();
         $result = Carve::renderWithDocumentTransforms($source, self::transforms($options), $renderOptions);
         if ($renderOptions->strictLosses) {
             // Unlike `Carve::render()`, the call above reports losses without refusing them.
@@ -186,7 +193,7 @@ class CarveConverter implements CarveConverterInterface
             }
         }
 
-        return $result;
+        return [$result, $outline->of($result->html)];
     }
 
     public function registerWriter(OutputWriter $writer): void
@@ -222,8 +229,8 @@ class CarveConverter implements CarveConverterInterface
             return $cached;
         }
         [$options, $includes] = self::withSnapshot($this->options);
-        $result = self::renderSource($carve, $options);
-        [$toc, $frontmatter] = $this->metadata(Carve::parse($carve, $this->parseOptions($options)), $result->html);
+        [$result, $toc] = self::renderSource($carve, $options);
+        $frontmatter = $this->frontmatter(Carve::parse($carve, $this->parseOptions($options)));
         $rendered = new RenderedCarve(
             $carve,
             $result->html,
@@ -268,7 +275,7 @@ class CarveConverter implements CarveConverterInterface
         }
 
         [$options, $includes] = self::withSnapshot($this->fileOptions($realPath));
-        $result = self::renderSource($source, $options);
+        [$result, $toc] = self::renderSource($source, $options);
         $parseOptions = $this->parseOptions($options);
         $tree = Carve::parse($source, $parseOptions);
         $entries = $this->includeRoot === null || isset($this->options['includes'])
@@ -283,7 +290,7 @@ class CarveConverter implements CarveConverterInterface
         foreach ($warnings as $warning) {
             $this->logger?->warning('Carve diagnostic: {message}', $warning);
         }
-        [$toc, $frontmatter] = $this->metadata($tree, $result->html);
+        $frontmatter = $this->frontmatter($tree);
         $rendered = new RenderedCarve(
             $source,
             $result->html,
@@ -348,9 +355,9 @@ class CarveConverter implements CarveConverterInterface
     }
 
     /**
-     * @return array{list<array{level: int, text: string, html: string, id: string}>, array{format: string, content: string}|null}
+     * @return array{format: string, content: string}|null
      */
-    private function metadata(Document $tree, string $html): array
+    private function frontmatter(Document $tree): ?array
     {
         $frontmatter = null;
         foreach ((new NodeWalker($tree))->walk() as $node) {
@@ -361,10 +368,8 @@ class CarveConverter implements CarveConverterInterface
                 ];
             }
         }
-        $shift = $this->options['headingShift'] ?? 0;
-        $outline = new HeadingOutline(is_int($shift) ? $shift : 0, ($this->options['smartTypography'] ?? true) !== false);
 
-        return [$outline->of($tree, $html), $frontmatter];
+        return $frontmatter;
     }
 
     /**
