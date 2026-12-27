@@ -232,6 +232,12 @@ class CarveManager
      */
     public function lint(string $source, ?string $includeRoot = null, ?string $sourcePath = null, array $rules = []): array
     {
+        $root = $includeRoot === null ? false : realpath($includeRoot);
+        $path = $sourcePath === null ? false : realpath($sourcePath);
+        if ($root !== false && $path !== false && str_starts_with($path, rtrim($root, '/') . '/')) {
+            // The file resolver names files from the root; an absolute entry name would hide a self-include.
+            $sourcePath = substr($path, strlen(rtrim($root, '/')) + 1);
+        }
         $options = $this->lintRules->with(LintRules::from($rules))->options(
             $includeRoot === null ? null : new Includes(FileResolver::forRoot($includeRoot), $sourcePath),
         );

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MarkupCarve\LaravelCarve\Casts;
 
 use Illuminate\Contracts\Database\Eloquent\CastsAttributes;
+use Illuminate\Contracts\Database\Eloquent\SerializesCastableAttributes;
 use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
 use MarkupCarve\LaravelCarve\Events\TiptapAttributesIgnored;
@@ -29,7 +30,7 @@ use Stringable;
  *
  * @implements \Illuminate\Contracts\Database\Eloquent\CastsAttributes<\MarkupCarve\LaravelCarve\Tiptap\CarveDocument|null, \MarkupCarve\LaravelCarve\Tiptap\CarveDocument|array<string, mixed>|\Stringable|string|null>
  */
-class AsCarveDocument implements CastsAttributes
+class AsCarveDocument implements CastsAttributes, SerializesCastableAttributes
 {
     /**
      * @var array
@@ -94,6 +95,19 @@ class AsCarveDocument implements CastsAttributes
         }
 
         return $document->toJson();
+    }
+
+    /**
+     * The value `Model::toArray()` and `Model::toJson()` hold: arrays, with an empty object still an object.
+     *
+     * @param \Illuminate\Database\Eloquent\Model $model
+     * @param string $key
+     * @param mixed $value
+     * @param array<string, mixed> $attributes
+     */
+    public function serialize(Model $model, string $key, mixed $value, array $attributes): mixed
+    {
+        return $value instanceof CarveDocument ? $value->jsonSerialize() : $value;
     }
 
     /**

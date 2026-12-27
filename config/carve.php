@@ -27,9 +27,9 @@ return [
             'labels' => [],
             // Optional callable or invokable service returning text and a stable id for include requests.
             // 'include_resolver' => App\Carve\IncludeResolver::class,
-            // ExtensionDefinition, ExtensionProvider, or the supported 'tabs' name.
+            // Extension names, Name cases, configuration arrays, or ExtensionDefinition and ExtensionProvider objects.
             'extensions' => [],
-            // OutputWriter instances for targets such as text, markdown and ansi.
+            // OutputWriter instances for additional targets; markdown, plain and ansi are reserved for the engine's writers.
             'writers' => [],
         ],
         'comment' => ['profile' => 'comment', 'raw_html' => false],

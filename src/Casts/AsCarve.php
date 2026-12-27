@@ -27,6 +27,11 @@ use Stringable;
  */
 class AsCarve implements CastsAttributes
 {
+    /**
+     * Eloquent keeps an assigned object and returns it on read; `set()` turns that off so a read always goes through `get()`.
+     */
+    public bool $withoutObjectCaching = false;
+
     public function __construct(private readonly ?string $profile = null)
     {
     }
@@ -58,6 +63,8 @@ class AsCarve implements CastsAttributes
      */
     public function set(Model $model, string $key, mixed $value, array $attributes): ?string
     {
+        $this->withoutObjectCaching = true;
+
         return match (true) {
             $value === null => null,
             $value instanceof RenderedCarve => $value->source,

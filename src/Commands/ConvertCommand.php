@@ -6,6 +6,7 @@ namespace MarkupCarve\LaravelCarve\Commands;
 
 use Illuminate\Console\Command;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
+use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
 
 class ConvertCommand extends Command
@@ -78,7 +79,7 @@ class ConvertCommand extends Command
             }
             $this->components->info("Written to [{$target}].");
         } else {
-            $this->output->write($output);
+            $this->output->write($output, false, OutputInterface::OUTPUT_RAW);
         }
 
         return self::SUCCESS;

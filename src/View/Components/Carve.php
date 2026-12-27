@@ -20,6 +20,13 @@ use Stringable;
  */
 class Carve extends Component
 {
+    /**
+     * A zero width space in front of the slot. Laravel trims the slot, which would drop the first line's indentation.
+     *
+     * @var string
+     */
+    private const SLOT_START = "\u{200B}";
+
     public function __construct(
         public RenderedCarve|string|null $source = null,
         public ?string $profile = null,
@@ -33,16 +40,35 @@ class Carve extends Component
         return 'carve::components.carve';
     }
 
+    /**
+     * Compiled Blade calls this inside the output buffer of the slot, right before the slot content.
+     *
+     * @param array<string, mixed> $attributes
+     *
+     * @return $this
+     */
+    public function withAttributes(array $attributes)
+    {
+        echo self::SLOT_START;
+
+        return parent::withAttributes($attributes);
+    }
+
     public function toHtml(Stringable|string $slot): string
     {
         if ($this->source instanceof RenderedCarve && $this->profile === null) {
             return $this->source->html;
         }
 
+        $slot = (string)$slot;
+        if (str_starts_with($slot, self::SLOT_START)) {
+            $slot = substr($slot, strlen(self::SLOT_START));
+        }
+
         // {{ }} in the slot has already HTML-escaped its value. Carve escapes
         // text itself, so decode first: otherwise "&lt;" renders as "&amp;lt;"
         // and "&#039;" parses as a #039 tag.
-        $source = ($this->source instanceof RenderedCarve ? $this->source->source : $this->source) ?? html_entity_decode(self::dedent((string)$slot), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $source = ($this->source instanceof RenderedCarve ? $this->source->source : $this->source) ?? html_entity_decode(self::dedent($slot), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
         return app(CarveManager::class)->toHtml($source, $this->profile);
     }

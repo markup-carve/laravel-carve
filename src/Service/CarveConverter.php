@@ -7,19 +7,13 @@ namespace MarkupCarve\LaravelCarve\Service;
 use Composer\InstalledVersions;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use InvalidArgumentException;
-use MarkupCarve\Carve\Ast\BlockContent;
-use MarkupCarve\Carve\Ast\Node as TypedNode;
-use MarkupCarve\Carve\Ast\Node\AbbreviationDef;
-use MarkupCarve\Carve\Ast\Node\CitationDefinition;
 use MarkupCarve\Carve\Ast\Node\Document;
-use MarkupCarve\Carve\Ast\Node\Footnote;
 use MarkupCarve\Carve\Ast\Node\Frontmatter;
-use MarkupCarve\Carve\Ast\Node\Heading;
-use MarkupCarve\Carve\Ast\Node\LinkReferenceDefinition;
-use MarkupCarve\Carve\Ast\Node\SnippetDefinition;
-use MarkupCarve\Carve\Ast\Node\Text;
 use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Carve;
+use MarkupCarve\Carve\CarveRenderError;
+use MarkupCarve\Carve\Diagnostics\Channel;
+use MarkupCarve\Carve\Diagnostics\Diagnostic;
 use MarkupCarve\Carve\Extension\Bundle;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
@@ -28,6 +22,7 @@ use MarkupCarve\Carve\Include\IncludeDependency;
 use MarkupCarve\Carve\Options;
 use MarkupCarve\Carve\Output\OutputWriter;
 use MarkupCarve\Carve\Output\WriterRegistry;
+use MarkupCarve\Carve\RenderResult;
 use MarkupCarve\LaravelCarve\RenderedCarve;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -98,7 +93,9 @@ class CarveConverter implements CarveConverterInterface
             $this->cache = null;
         }
         $engineRef = InstalledVersions::getReference('markup-carve/carve-php') ?? 'unknown';
-        $this->cacheSignature = hash('xxh3', Carve::class . $engineRef . $state . $cacheVersion);
+        $ownRef = InstalledVersions::isInstalled('markup-carve/laravel-carve')
+            ? InstalledVersions::getReference('markup-carve/laravel-carve') : null;
+        $this->cacheSignature = hash('xxh3', Carve::class . $engineRef . $ownRef . $state . $cacheVersion);
     }
 
     /**
@@ -151,6 +148,47 @@ class CarveConverter implements CarveConverterInterface
         return $options;
     }
 
+    /**
+     * @param array<string, mixed> $options
+     *
+     * @return array{array<string, mixed>, \MarkupCarve\LaravelCarve\Service\IncludeSnapshot|null}
+     */
+    private static function withSnapshot(array $options): array
+    {
+        $includes = (new HostOptions($options))->includes();
+        if ($includes === null || !is_array($options['includes'])) {
+            return [$options, null];
+        }
+        $snapshot = new IncludeSnapshot($includes->resolver);
+        $options['includes']['resolver'] = $snapshot;
+
+        return [$options, $snapshot];
+    }
+
+    /**
+     * @param string $source
+     * @param array<string, mixed> $options
+     *
+     * @throws \MarkupCarve\Carve\CarveRenderError For a render loss under `strictLosses`.
+     */
+    private static function renderSource(string $source, array $options): RenderResult
+    {
+        $renderOptions = (new HostOptions(self::withTocRenderers($options)))->render();
+        $result = Carve::renderWithDocumentTransforms($source, self::transforms($options), $renderOptions);
+        if ($renderOptions->strictLosses) {
+            // Unlike `Carve::render()`, the call above reports losses without refusing them.
+            $losses = array_values(array_filter(
+                $result->diagnostics,
+                static fn (Diagnostic $diagnostic): bool => $diagnostic->channel === Channel::RenderLoss,
+            ));
+            if ($losses !== []) {
+                throw new CarveRenderError($losses);
+            }
+        }
+
+        return $result;
+    }
+
     public function registerWriter(OutputWriter $writer): void
     {
         $this->writers->register($writer);
@@ -183,14 +221,16 @@ class CarveConverter implements CarveConverterInterface
         if ($cached instanceof RenderedCarve) {
             return $cached;
         }
-        $result = Carve::renderWithDocumentTransforms($carve, self::transforms($this->options), (new HostOptions(self::withTocRenderers($this->options)))->render());
-        [$toc, $frontmatter] = $this->metadata(Carve::parse($carve, $this->parseOptions()));
+        [$options, $includes] = self::withSnapshot($this->options);
+        $result = self::renderSource($carve, $options);
+        [$toc, $frontmatter] = $this->metadata(Carve::parse($carve, $this->parseOptions($options)));
         $rendered = new RenderedCarve(
             $carve,
             $result->html,
             $toc,
             $frontmatter,
-            warnings: $this->warnings($result->diagnostics, $carve),
+            warnings: $this->warnings($result->diagnostics, $carve, $includes),
+            suppressedWarnings: $result->suppressedDiagnostics,
         );
         $this->cache?->put($key, $rendered, $this->cacheTtl);
 
@@ -218,7 +258,6 @@ class CarveConverter implements CarveConverterInterface
     public function renderFile(string $path): RenderedCarve
     {
         [$realPath, $source] = $this->readFile($path);
-        $options = $this->fileOptions($realPath);
         $key = $this->cachePrefix . '_file_' . $this->cacheSignature . '_' . hash('xxh3', $realPath . $source);
         $cached = $this->cache?->get($key);
         if (
@@ -228,7 +267,8 @@ class CarveConverter implements CarveConverterInterface
             return $cached['rendered'];
         }
 
-        $result = Carve::renderWithDocumentTransforms($source, self::transforms($options), (new HostOptions(self::withTocRenderers($options)))->render());
+        [$options, $includes] = self::withSnapshot($this->fileOptions($realPath));
+        $result = self::renderSource($source, $options);
         $parseOptions = $this->parseOptions($options);
         $tree = Carve::parse($source, $parseOptions);
         $entries = $this->includeRoot === null || isset($this->options['includes'])
@@ -236,11 +276,10 @@ class CarveConverter implements CarveConverterInterface
         $dependencies = [];
         $targets = [];
         foreach ($entries as $entry) {
-            $identity = $entry->file ?? $entry->path;
-            $dependencies[] = ['path' => $this->containedIdentity($identity), 'resolved' => $entry->read];
+            $dependencies[] = ['path' => $this->dependencyIdentity($entry, $realPath), 'resolved' => $entry->read];
             $targets[] = $this->dependencyPath($entry, $realPath);
         }
-        $warnings = $this->warnings($result->diagnostics, $source, $realPath);
+        $warnings = $this->warnings($result->diagnostics, $source, $includes, $realPath);
         foreach ($warnings as $warning) {
             $this->logger?->warning('Carve diagnostic: {message}', $warning);
         }
@@ -252,6 +291,7 @@ class CarveConverter implements CarveConverterInterface
             $frontmatter,
             warnings: $warnings,
             dependencies: $dependencies,
+            suppressedWarnings: $result->suppressedDiagnostics,
         );
         $this->cache?->put($key, ['rendered' => $rendered, 'states' => $this->dependencyStates($targets)], $this->cacheTtl);
 
@@ -289,7 +329,7 @@ class CarveConverter implements CarveConverterInterface
         if (isset($options['includes']) && is_array($options['includes'])) {
             $options['includes']['file'] = $path;
         } elseif ($this->includeRoot !== null) {
-            $options['includes'] = ['resolver' => FileResolver::forRoot($this->includeRoot), 'file' => $path];
+            $options['includes'] = ['resolver' => FileResolver::forRoot($this->includeRoot), 'file' => $this->containedIdentity($path)];
         }
 
         return $options;
@@ -312,72 +352,46 @@ class CarveConverter implements CarveConverterInterface
      */
     private function metadata(Document $tree): array
     {
-        $toc = [];
         $frontmatter = null;
-        $shift = $this->options['headingShift'] ?? 0;
-        $shift = is_int($shift) ? $shift : 0;
-        $headingOptions = $this->options;
-        $headingOptions['sections'] = false;
-        unset($headingOptions['headingShift']);
-        $headingRenderOptions = (new HostOptions($headingOptions))->render();
-        $definitions = array_values(array_filter($tree->children, static fn (BlockContent $node): bool => $node instanceof LinkReferenceDefinition || $node instanceof Footnote
-            || $node instanceof AbbreviationDef || $node instanceof CitationDefinition
-            || $node instanceof SnippetDefinition));
         foreach ((new NodeWalker($tree))->walk() as $node) {
-            if ($node instanceof Heading) {
-                $text = $this->nodeText($node);
-                $level = $node->level;
-                $id = $node->generatedId ?? '';
-                $toc[] = [
-
-                    // The page renders the shifted level (C2-H-208), so the TOC reports it.
-                    'level' => $level + $shift,
-                    'text' => $text,
-                    'html' => $this->headingHtml($tree, $definitions, $node, $text, $headingRenderOptions),
-                    'id' => $id,
-                ];
-            } elseif ($node instanceof Frontmatter) {
+            if ($node instanceof Frontmatter) {
                 $frontmatter = [
                     'format' => $node->format,
                     'content' => $node->value,
                 ];
             }
         }
+        $options = self::withTocRenderers($this->options);
+        // The tree holds the included content already, and the page render has raised the losses.
+        unset($options['includes'], $options['strictLosses']);
+        $options['sections'] = false;
+        $shift = $options['headingShift'] ?? 0;
+        $outline = new HeadingOutline((new HostOptions($options))->render(), self::transforms($options), is_int($shift) ? $shift : 0);
 
-        return [$toc, $frontmatter];
-    }
-
-    private function nodeText(TypedNode $node): string
-    {
-        $text = '';
-        foreach ((new NodeWalker($node))->walk() as $child) {
-            if ($child instanceof Text) {
-                $text .= $child->value;
-            }
-        }
-
-        return $text;
+        return [$outline->of($tree), $frontmatter];
     }
 
     /**
-     * @param \MarkupCarve\Carve\Ast\Node\Document $tree
-     * @param list<\MarkupCarve\Carve\Ast\BlockContent> $definitions
-     * @param string $fallback
-     * @param \MarkupCarve\Carve\Ast\Node\Heading $heading
-     * @param \MarkupCarve\Carve\Options $options
+     * The reported path of a dependency. An unread `..` path is named from the root, or masked when it leaves it.
      */
-    private function headingHtml(Document $tree, array $definitions, Heading $heading, string $fallback, Options $options): string
+    private function dependencyIdentity(IncludeDependency $entry, string $file): string
     {
-        // Render the heading with the engine so every inline form follows the
-        // active profile and URL policy. A one-heading root avoids rescanning
-        // the rest of the document for each TOC entry.
-        $single = $tree->withChildren([$heading, ...$definitions]);
-        $html = Carve::render($single, $options);
-        if (preg_match('~<h[1-6](?:\\s[^>]*)?>(.*?)</h[1-6]>~s', $html, $match) === 1) {
-            return $match[1];
+        if ($entry->file !== null || str_starts_with($entry->path, '/') || !in_array('..', explode('/', $entry->path), true)) {
+            return $this->containedIdentity($entry->file ?? $entry->path);
+        }
+        $segments = [];
+        foreach (explode('/', dirname($this->containedIdentity($entry->from ?? $file)) . '/' . $entry->path) as $segment) {
+            if ($segment === '..') {
+                if ($segments === []) {
+                    return self::OUTSIDE_ROOT;
+                }
+                array_pop($segments);
+            } elseif ($segment !== '' && $segment !== '.') {
+                $segments[] = $segment;
+            }
         }
 
-        return htmlspecialchars($fallback, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        return implode('/', $segments);
     }
 
     /**
@@ -446,42 +460,27 @@ class CarveConverter implements CarveConverterInterface
     /**
      * @param array<\MarkupCarve\Carve\Diagnostics\Diagnostic> $diagnostics
      * @param string $source
+     * @param \MarkupCarve\LaravelCarve\Service\IncludeSnapshot|null $includes
      * @param string|null $sourcePath
      *
      * @return list<array<string, mixed>>
      */
-    private function warnings(array $diagnostics, string $source, ?string $sourcePath = null): array
+    private function warnings(array $diagnostics, string $source, ?IncludeSnapshot $includes, ?string $sourcePath = null): array
     {
+        $entry = $sourcePath === null ? null : $this->containedIdentity($sourcePath);
+        $positions = [];
         $warnings = [];
         foreach ($diagnostics as $diagnostic) {
-            $warningSource = $source;
-            $identity = $diagnostic->file === null
-                ? ($sourcePath === null ? null : $this->containedIdentity($sourcePath))
-                : $this->containedIdentity($diagnostic->file);
-            if ($this->includeRoot !== null && $identity !== null && $identity !== self::OUTSIDE_ROOT) {
-                $candidate = realpath(rtrim($this->includeRoot, '/') . '/' . $identity);
-                if (
-                    $candidate !== false && is_file($candidate)
-                    && $this->insideRoot($candidate)
-                ) {
-                    $included = file_get_contents($candidate);
-                    if ($included !== false) {
-                        $warningSource = $included;
-                    }
-                }
-            }
-            $offset = max(0, $diagnostic->range === null ? 0 : $diagnostic->range->startOffset);
-            $prefix = substr($warningSource, 0, $offset);
-            $line = substr_count($prefix, "\n") + 1;
-            $previous = strrpos($prefix, "\n");
-            $column = $offset - ($previous === false ? -1 : $previous);
+            $file = $diagnostic->file ?? '';
+            $identity = $diagnostic->file === null ? $entry : $this->containedIdentity($diagnostic->file);
+            $positions[$file] ??= new SourcePositions(
+                $identity === $entry ? $source : $includes?->text($file) ?? $source,
+            );
             $warnings[] = [
-
                 'rule' => $diagnostic->code->value,
                 'message' => $diagnostic->message,
                 'file' => $identity,
-                'line' => $line,
-                'column' => $column,
+                ...$positions[$file]->at($diagnostic->range->startOffset ?? 0),
             ];
         }
 

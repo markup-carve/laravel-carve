@@ -43,7 +43,7 @@ The config file uses snake case for settings and maps them to the Carve option n
 | sections | sections | true |
 | heading_ids | headingIds | keep-case |
 | heading_shift | headingShift | 0 |
-| strict_losses | strictLosses | false |
+| strict_losses | strictLosses | false; `true` throws `CarveRenderError` when a render drops or degrades content |
 | symbols | symbols | empty map |
 | labels | labels | empty map |
 | social | social | unset |
@@ -70,7 +70,9 @@ CarveManager::format and the format command call Carve::format. HTML input impor
 
 The text, Markdown, and ANSI methods and render command formats remain public. They parse a Carve tree and call Carve::writeTo through a profile writer registry. The engine registers html, carve, markdown, plain text and ansi writers.
 
-A host may provide an OutputWriter instance in a profile's writers list or call registerWriter on the adapter. Each writer receives a resolved Carve Node and an options array.
+A host may provide an OutputWriter instance in a profile's writers list or call registerWriter on the adapter. Each writer receives a resolved Carve `Document` and a `?MarkupCarve\Carve\Options` value. The targets markdown, plain and ansi are reserved for the engine's own writers.
+
+The text, Markdown, and ANSI writers follow the profile as the HTML render does: `comment` leaves an include directive as text in every format. They also use the profile's extensions, and the Markdown writer uses its `social` links.
 
 ## Extensions
 
@@ -78,4 +80,4 @@ A profile's extensions list accepts Carve ExtensionDefinition or ExtensionProvid
 
 ## Cache and result data
 
-RenderedCarve still supplies HTML, heading metadata, frontmatter, warnings, dependencies, and source. The metadata is read from Carve nodes; the heading HTML in the table of contents is rendered with the active Carve options, so inline formatting survives. Cache entries are separated by option map and engine pin; mutating an option or registering a writer disables caching for that adapter. File cache entries are checked against dependency content hashes, including targets named by absolute paths inside the include root.
+RenderedCarve still supplies HTML, heading metadata, frontmatter, warnings, dependencies, and source. The heading metadata comes from a render of the whole document with the active Carve options, so inline formatting, footnote numbers and section numbers match the page. A heading the profile does not allow has no entry. Warning columns count characters, not bytes. Cache entries are separated by option map and engine pin; mutating an option or registering a writer disables caching for that adapter. File cache entries are checked against dependency content hashes, including targets named by absolute paths inside the include root.
