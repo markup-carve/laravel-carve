@@ -125,10 +125,10 @@ class LaravelCarveServiceProvider extends ServiceProvider
                 $view->addExtension('crv', 'carve', fn (): CarveEngine => new CarveEngine($this->app->make(CarveManager::class), is_string(config('carve.views.converter')) ? config('carve.views.converter') : null));
             });
         }
-        Str::macro('carve', fn (string $source, ?string $converter = null): string => app(CarveManager::class)->toHtml($source, $converter));
+        Str::macro('carve', fn (string $source, ?string $converter = null, ?string $idPrefix = null): string => app(CarveManager::class)->toHtml($source, $converter, $idPrefix));
         Str::macro('carveText', fn (string $source, ?string $converter = null): string => app(CarveManager::class)->toText($source, $converter));
-        Stringable::macro('carve', function (?string $converter = null): Stringable {
-            return new Stringable(app(CarveManager::class)->toHtml($this->value(), $converter));
+        Stringable::macro('carve', function (?string $converter = null, ?string $idPrefix = null): Stringable {
+            return new Stringable(app(CarveManager::class)->toHtml($this->value(), $converter, $idPrefix));
         });
         Stringable::macro('carveText', function (?string $converter = null): Stringable {
             return new Stringable(app(CarveManager::class)->toText($this->value(), $converter));

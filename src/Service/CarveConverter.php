@@ -211,6 +211,22 @@ class CarveConverter implements CarveConverterInterface
     }
 
     /**
+     * A converter that puts the prefix in front of every id and in-page link of its HTML, for texts that share a page.
+     */
+    public function withIdPrefix(string $idPrefix): static
+    {
+        if ($idPrefix === ($this->options['idPrefix'] ?? '')) {
+            return $this;
+        }
+        $converter = clone $this;
+        $converter->writers = clone $this->writers;
+        $converter->options['idPrefix'] = $idPrefix;
+        $converter->cacheSignature = hash('xxh3', $this->cacheSignature . $idPrefix);
+
+        return $converter;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function options(): array

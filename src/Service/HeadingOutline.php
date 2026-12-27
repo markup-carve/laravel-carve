@@ -76,7 +76,8 @@ final class HeadingOutline implements ViewTransform
                 $headings[] = $heading;
                 $id = $this->id($heading);
                 $targets[$id] ??= $this->text($heading, []);
-                $total[$id] = ($total[$id] ?? 0) + 1;
+                $pageId = $this->pageId($heading);
+                $total[$pageId] = ($total[$pageId] ?? 0) + 1;
             }
         }
         unset($targets['']);
@@ -85,7 +86,7 @@ final class HeadingOutline implements ViewTransform
         $next = [];
         $outline = [];
         foreach ($headings as $heading) {
-            $id = $this->id($heading);
+            $id = $this->pageId($heading);
             $found = $rendered[$id] ?? [];
             if ($id !== '' && $found === []) {
                 continue;
@@ -127,6 +128,11 @@ final class HeadingOutline implements ViewTransform
     private function id(Heading $heading): string
     {
         return $heading->attrs->id ?? $heading->generatedId ?? '';
+    }
+
+    private function pageId(Heading $heading): string
+    {
+        return ($heading->attrs->id ?? $heading->generatedId) === null ? '' : $this->single->idPrefix . $this->id($heading);
     }
 
     /**

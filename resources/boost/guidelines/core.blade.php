@@ -6,13 +6,15 @@ This package renders [Carve](https://markup-carve.github.io/carve/) markup in La
 - Lists need a blank line before the first item. Block attributes such as `{#id}` go on their own line *above* the block.
 - Render user content with a safe converter profile (`default` or `comment`). Use the trusted raw HTML helper or profile only for trusted authors. URL policy still denies unsafe schemes.
 - Validate Carve input with `ValidCarve` before saving it, using the same profile as the converter that renders it.
-- Converter profiles live in `config/carve.php` under `converters`; pass the profile name as the last argument instead of building converters by hand.
+- Converter profiles live in `config/carve.php` under `converters`; pass the profile name as the second argument instead of building converters by hand.
 - Use the `carve-development` skill and the 0.2 migration guide for the current API and syntax.
+- Give each text its own id prefix when a page shows more than one, so footnote and heading ids stay unique.
 
 @verbatim
 <code-snippet name="Rendering Carve" lang="blade">
 @carve($source)
 @carve($source, 'comment')
+@carve($source, idPrefix: 'intro-')
 <x-carve :source="$source" profile="comment" />
 {{ $post->body }} {{-- an AsCarve attribute is rendered HTML already; do not pass it to @carve --}}
 </code-snippet>
