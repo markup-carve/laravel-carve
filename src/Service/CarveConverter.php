@@ -223,7 +223,7 @@ class CarveConverter implements CarveConverterInterface
         }
         [$options, $includes] = self::withSnapshot($this->options);
         $result = self::renderSource($carve, $options);
-        [$toc, $frontmatter] = $this->metadata(Carve::parse($carve, $this->parseOptions($options)));
+        [$toc, $frontmatter] = $this->metadata(Carve::parse($carve, $this->parseOptions($options)), $result->html);
         $rendered = new RenderedCarve(
             $carve,
             $result->html,
@@ -283,7 +283,7 @@ class CarveConverter implements CarveConverterInterface
         foreach ($warnings as $warning) {
             $this->logger?->warning('Carve diagnostic: {message}', $warning);
         }
-        [$toc, $frontmatter] = $this->metadata($tree);
+        [$toc, $frontmatter] = $this->metadata($tree, $result->html);
         $rendered = new RenderedCarve(
             $source,
             $result->html,
@@ -350,7 +350,7 @@ class CarveConverter implements CarveConverterInterface
     /**
      * @return array{list<array{level: int, text: string, html: string, id: string}>, array{format: string, content: string}|null}
      */
-    private function metadata(Document $tree): array
+    private function metadata(Document $tree, string $html): array
     {
         $frontmatter = null;
         foreach ((new NodeWalker($tree))->walk() as $node) {
@@ -361,14 +361,10 @@ class CarveConverter implements CarveConverterInterface
                 ];
             }
         }
-        $options = self::withTocRenderers($this->options);
-        // The tree holds the included content already, and the page render has raised the losses.
-        unset($options['includes'], $options['strictLosses']);
-        $options['sections'] = false;
-        $shift = $options['headingShift'] ?? 0;
-        $outline = new HeadingOutline((new HostOptions($options))->render(), self::transforms($options), is_int($shift) ? $shift : 0);
+        $shift = $this->options['headingShift'] ?? 0;
+        $outline = new HeadingOutline(is_int($shift) ? $shift : 0, ($this->options['smartTypography'] ?? true) !== false);
 
-        return [$outline->of($tree), $frontmatter];
+        return [$outline->of($tree, $html), $frontmatter];
     }
 
     /**

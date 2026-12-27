@@ -182,6 +182,19 @@ class HostIntegrationTest extends TestCase
             'footnote numbers' => [$notes, [], [$entry('A', 'A' . $note(1), 'A'), $entry('B', 'B' . $note(2), 'B')]],
             'inline footnote' => ['= Intro^[Note text]', [], [$entry('Intro', 'Intro' . $note(1), 'Intro')]],
             'cross-reference' => ["{title=\"a > b\"}\n= One\n\n= See *</#One>*", [], [$entry('One', 'One', 'One'), $see]],
+            'link before a cross-reference' => [
+                "= One\n\n= [foo](#One) </#One>", [], [
+                    $entry('One', 'One', 'One'),
+                    $entry('foo One', '<a href="#One">foo</a> <a href="#One">One</a>', 'foo'),
+                ],
+            ],
+            'repeated id' => ["{#a}\n= One\n\n{#a}\n= Two", [], [$entry('One', 'One', 'a'), $entry('Two', 'Two', 'a')]],
+            'no ids' => ["= One\n\n= /Two/", ['headingIds' => 'off'], [$entry('One', 'One', ''), $entry('Two', '<em>Two</em>', '')]],
+            'raw heading beside a heading without id' => [
+                "```=html\n<h1>Raw</h1>\n```\n\n= /Two/",
+                ['headingIds' => 'off', 'rawHtml' => true],
+                [$entry('Two', 'Two', '')],
+            ],
             'plain punctuation' => ['= A -- B', ['smartTypography' => false], [$entry('A -- B', 'A -- B', 'A-B')]],
             'degraded heading' => ['= Hi', ['profile' => 'comment'], []],
         ];
@@ -195,6 +208,36 @@ class HostIntegrationTest extends TestCase
         self::assertNotSame(str_replace('A', 'B', $html[0]), $html[1]);
         foreach ($html as $heading) {
             self::assertStringContainsString('<h1>' . $heading . '</h1>', $result->html);
+        }
+    }
+
+    public function testMetadataDoesNotRenderThePageAgain(): void
+    {
+        $calls = 0;
+        $extension = Name::Mermaid->create([]);
+        $renderer = static function () use (&$calls): string {
+            $calls++;
+
+            return 'Diagram';
+        };
+        $converter = new CarveConverter([
+            'extensions' => [$extension],
+            'renderers' => [$extension->definitions()[0]->name => $renderer],
+        ]);
+        self::assertCount(1, $converter->render("= Title\n\n```mermaid\nA-->B\n```")->toc());
+        self::assertSame(1, $calls);
+    }
+
+    public function testLintReadsARelativeSourceNameFromTheIncludeRoot(): void
+    {
+        $source = "{{ child.crv }}\n";
+        $directory = $this->directory(['main.crv' => $source, 'child.crv' => "Fine.\n", 'docs/main.crv' => "Other.\n"]);
+        $previous = (string)getcwd();
+        chdir($directory . '/docs');
+        try {
+            self::assertSame([], (new CarveManager([]))->lint($source, $directory, 'main.crv'));
+        } finally {
+            chdir($previous);
         }
     }
 

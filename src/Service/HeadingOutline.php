@@ -9,73 +9,67 @@ use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\Node\Heading;
 use MarkupCarve\Carve\Ast\Node\InlineExtension;
 use MarkupCarve\Carve\Ast\Node\InlineFootnote;
+use MarkupCarve\Carve\Ast\Node\Link;
 use MarkupCarve\Carve\Ast\Node\Ruby;
 use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
 use MarkupCarve\Carve\Ast\Node\Xref;
 use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Carve;
-use MarkupCarve\Carve\Options;
-use stdClass;
 
 /**
- * The headings of a rendered document. All of them come from one render of the whole tree, so notes, section numbers and
- * references read as they do on the page; a heading the render does not write has no entry.
+ * The headings of a rendered page. Their HTML is read from the page, so notes, section numbers and references are the
+ * same in both; a heading the render did not write has no entry.
  *
  * @internal
  */
 final readonly class HeadingOutline
 {
     /**
-     * @var int
+     * @var string
      */
-    private const JSON_DEPTH = 100000;
+    private const ATTRIBUTE = '\s[^\s"=>]+(?:="[^"]*")?';
 
-    /**
-     * @param \MarkupCarve\Carve\Options $options Render options without includes, sections or strict losses.
-     * @param list<\MarkupCarve\Carve\Extension\DocumentTransform> $transforms
-     * @param int $shift
-     */
-    public function __construct(private Options $options, private array $transforms, private int $shift)
+    public function __construct(private int $shift, private bool $smartTypography)
     {
     }
 
     /**
      * @return list<array{level: int, text: string, html: string, id: string}>
      */
-    public function of(Document $tree): array
+    public function of(Document $tree, string $html): array
     {
-        if (!(new NodeWalker($tree))->filter(Heading::class)->valid()) {
+        $headings = [];
+        $withoutId = 0;
+        foreach ((new NodeWalker($tree))->filter(Heading::class) as $node) {
+            if ($node instanceof Heading) {
+                $id = $node->attrs->id ?? $node->generatedId ?? '';
+                $withoutId += $id === '' ? 1 : 0;
+                $headings[] = [$node, $id];
+            }
+        }
+        if ($headings === []) {
             return [];
         }
-        $marker = 'data-carve-outline-' . bin2hex(random_bytes(8));
-        $marked = $this->marked($tree, $marker);
-        $html = $this->transforms === []
-            ? Carve::render($marked, $this->options)
-            : Carve::renderWithDocumentTransforms($marked, $this->transforms, $this->options)->html;
-        // A level above 6 is a `<div role="heading">`.
-        $attribute = '\s[^\s"=>]+(?:="[^"]*")?';
-        $pattern = "~<(h[1-6]|div)(?:{$attribute})*?\\s{$marker}=\"(\\d+)\"(?:{$attribute})*>(.*?)</\\1>~s";
-        preg_match_all($pattern, $html, $matches, PREG_SET_ORDER);
-        $rendered = [];
-        foreach ($matches as $match) {
-            $rendered[(int)$match[2]] ??= $match[3];
-        }
 
+        $rendered = $this->rendered($html);
+        // Only the order names a heading without an id, and raw HTML may add headings of its own.
+        $ordered = count($rendered[''] ?? []) === $withoutId;
         $outline = [];
-        foreach ((new NodeWalker($marked))->filter(Heading::class) as $heading) {
-            if (!$heading instanceof Heading) {
-                continue;
-            }
-            $inner = $rendered[$this->index($heading, $marker)] ?? null;
+        foreach ($headings as [$heading, $id]) {
+            $queue = $rendered[$id] ?? [];
+            $inner = array_shift($queue);
             if ($inner === null) {
                 continue;
             }
+            $rendered[$id] = $queue;
+            $labels = $this->linkLabels($inner);
+            $text = trim($this->text($heading, $labels));
             $outline[] = [
                 // The page renders the shifted level (C2-H-208), so the TOC reports it.
                 'level' => $heading->level + $this->shift,
-                'text' => trim($this->text($heading, $this->linkLabels($inner))),
-                'html' => $inner,
-                'id' => $heading->attrs->id ?? $heading->generatedId ?? '',
+                'text' => $text,
+                'html' => $id !== '' || $ordered ? $inner : htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+                'id' => $id,
             ];
         }
 
@@ -83,57 +77,38 @@ final readonly class HeadingOutline
     }
 
     /**
-     * A copy of the tree whose headings each carry a number in the attribute `$marker`.
+     * The inner HTML of the page's headings by id, each list in page order.
+     *
+     * @return array<string, list<string>>
      */
-    private function marked(Document $tree, string $marker): Document
+    private function rendered(string $html): array
     {
-        $json = json_decode(Carve::encodeTree($tree), false, self::JSON_DEPTH, JSON_THROW_ON_ERROR);
-        $count = 0;
-        $this->mark($json, $marker, $count);
-        $flags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR;
-
-        return Carve::decodeTree(json_encode($json, $flags, self::JSON_DEPTH), new Options(extensions: $this->options->extensions));
-    }
-
-    private function mark(mixed $value, string $marker, int &$count): void
-    {
-        if ($value instanceof stdClass && ($value->type ?? null) === 'heading') {
-            $value->attrs ??= new stdClass();
-            $value->attrs->keyValues = [...($value->attrs->keyValues ?? []), [$marker, (string)$count++]];
-        }
-        if (!$value instanceof stdClass && !is_array($value)) {
-            return;
-        }
-        foreach (is_array($value) ? $value : get_object_vars($value) as $key => $item) {
-            // Host data may look like a node but is none.
-            if ($key !== 'data') {
-                $this->mark($item, $marker, $count);
-            }
-        }
-    }
-
-    private function index(Heading $heading, string $marker): int
-    {
-        foreach ($heading->attrs->keyValues ?? [] as [$key, $value]) {
-            if ($key === $marker) {
-                return (int)$value;
-            }
+        $attribute = self::ATTRIBUTE;
+        // A section takes the id of its heading, and a level above 6 is a `<div role="heading">`.
+        $pattern = "~(?:<section((?:{$attribute})*)>\\s*)?<(?:(h[1-6])((?:{$attribute})*)|(div)(\\srole=\"heading\"(?:{$attribute})*))>(.*?)</(?:\\2|\\4)>~s";
+        preg_match_all($pattern, $html, $matches, PREG_SET_ORDER);
+        $rendered = [];
+        foreach ($matches as $match) {
+            $id = preg_match('~\sid="([^"]*)"~', $match[3] . $match[5] . $match[1], $found) === 1 ? $this->decoded($found[1]) : '';
+            $rendered[$id][] = $match[6];
         }
 
-        return -1;
+        return $rendered;
     }
 
     /**
-     * The visible text of the links to a target on the same page, by target id.
+     * The visible text of the links to a target on the same page, by target id and in order.
      *
-     * @return array<string, string>
+     * @return array<string, list<string>>
      */
     private function linkLabels(string $html): array
     {
-        preg_match_all('~<a href="#([^"]*)"[^>]*>(.*?)</a>~s', $html, $links, PREG_SET_ORDER);
+        preg_match_all('~<a((?:' . self::ATTRIBUTE . ')*)>(.*?)</a>~s', $html, $links, PREG_SET_ORDER);
         $labels = [];
-        foreach ($links as [, $target, $label]) {
-            $labels[rawurldecode($this->decoded($target))] ??= $this->decoded(strip_tags($label));
+        foreach ($links as [, $attributes, $label]) {
+            if (preg_match('~\shref="#([^"]*)"~', $attributes, $target) === 1) {
+                $labels[rawurldecode($this->decoded($target[1]))][] = $this->decoded(strip_tags($label));
+            }
         }
 
         return $labels;
@@ -148,14 +123,17 @@ final readonly class HeadingOutline
      * `Carve::plainText()` with the label a cross-reference shows and the punctuation the render writes.
      *
      * @param \MarkupCarve\Carve\Ast\Node $node
-     * @param array<string, string> $labels
+     * @param array<string, list<string>> $labels Each link of the heading takes the next label of its target.
      */
-    private function text(Node $node, array $labels): string
+    private function text(Node $node, array &$labels): string
     {
         if ($node instanceof Xref) {
-            return $labels[$node->key] ?? '';
+            return $this->label($node->key, $labels);
         }
-        if ($node instanceof SmartPunctuation && !$this->options->smartTypography) {
+        if ($node instanceof Link && str_starts_with($node->href ?? '', '#')) {
+            $this->label(rawurldecode(substr($node->href ?? '', 1)), $labels);
+        }
+        if ($node instanceof SmartPunctuation && !$this->smartTypography) {
             return $node->source;
         }
         $children = $node instanceof InlineFootnote || $node instanceof Ruby || $node instanceof InlineExtension
@@ -164,7 +142,25 @@ final readonly class HeadingOutline
         if ($children === []) {
             return Carve::plainText($node);
         }
+        $text = '';
+        foreach ($children as $child) {
+            $text .= $this->text($child, $labels);
+        }
 
-        return implode('', array_map(fn (Node $child): string => $this->text($child, $labels), $children));
+        return $text;
+    }
+
+    /**
+     * @param string $target
+     * @param array<string, list<string>> $labels
+     */
+    private function label(string $target, array &$labels): string
+    {
+        $label = $labels[$target][0] ?? '';
+        if ($label !== '') {
+            $labels[$target] = array_slice($labels[$target], 1);
+        }
+
+        return $label;
     }
 }
