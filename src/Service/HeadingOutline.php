@@ -75,7 +75,7 @@ final class HeadingOutline implements ViewTransform
             if ($heading instanceof Heading) {
                 $headings[] = $heading;
                 $id = $this->id($heading);
-                $targets[$id] ??= $heading;
+                $targets[$id] ??= $this->text($heading, []);
                 $total[$id] = ($total[$id] ?? 0) + 1;
             }
         }
@@ -159,12 +159,12 @@ final class HeadingOutline implements ViewTransform
      * `Carve::plainText()` with the text of the heading a cross-reference names and the punctuation the render writes.
      *
      * @param \MarkupCarve\Carve\Ast\Node $node
-     * @param array<string, \MarkupCarve\Carve\Ast\Node\Heading> $targets Empty inside a target, as on the page.
+     * @param array<string, string> $targets The texts by id, empty while they are collected.
      */
     private function text(Node $node, array $targets): string
     {
         if ($node instanceof Xref) {
-            return isset($targets[$node->key]) ? $this->text($targets[$node->key], []) : '';
+            return $targets[$node->key] ?? '';
         }
         if ($node instanceof SmartPunctuation && !$this->single->smartTypography) {
             return $node->source;
