@@ -175,7 +175,9 @@ class CarveConverter implements CarveConverterInterface
     private static function renderSource(string $source, array $options): array
     {
         $options = self::withTocRenderers($options);
-        $outline = new HeadingOutline(($options['smartTypography'] ?? true) !== false);
+        // The view holds the included content and the shifted levels, and the page render raises the losses.
+        $single = ['sections' => false] + array_diff_key($options, ['includes' => 0, 'headingShift' => 0, 'strictLosses' => 0]);
+        $outline = new HeadingOutline((new HostOptions($single))->render());
         $extensions = $options['extensions'] ?? [];
         if (is_array($extensions)) {
             $options['extensions'] = [$outline->extension(), ...$extensions];

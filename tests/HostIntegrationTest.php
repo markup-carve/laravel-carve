@@ -193,7 +193,7 @@ class HostIntegrationTest extends TestCase
             'raw heading beside a heading without id' => [
                 "```=html\n<h1>Raw</h1>\n```\n\n= /Two/",
                 ['headingIds' => 'off', 'rawHtml' => true],
-                [$entry('Two', 'Two', '')],
+                [$entry('Two', '<em>Two</em>', '')],
             ],
             'snippet in a heading' => [
                 '{$name}: Carve' . "\n\n" . '= Hello {{ $name }}', [], [
@@ -206,11 +206,19 @@ class HostIntegrationTest extends TestCase
                     $entry('One pic One', '<a href="#a">One</a> <a href="#a"><img src="u" alt="pic"></a> <a href="#a">One</a>', 'b'),
                 ],
             ],
-            'unused note without ids' => [
-                "[^a]: = NotShown\n\n= /Title/", [
+            'note heading without ids' => [
+                "= /Title/\n\nSee[^a]\n\n[^a]: = Note", [
                     'headingIds' => 'off',
                 ], [
                     $entry('Title', '<em>Title</em>', ''),
+                    $entry('Note', 'Note', ''),
+                ],
+            ],
+            'raw element in a heading' => [
+                '= A `<textarea>test</textarea>`{=html}', [
+                    'rawHtml' => true,
+                ], [
+                    $entry('A', 'A <textarea>test</textarea>', 'A'),
                 ],
             ],
             'heading in a comment' => [

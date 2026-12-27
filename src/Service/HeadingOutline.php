@@ -4,25 +4,31 @@ declare(strict_types=1);
 
 namespace MarkupCarve\LaravelCarve\Service;
 
+use MarkupCarve\Carve\Ast\BlockContent;
 use MarkupCarve\Carve\Ast\Node;
+use MarkupCarve\Carve\Ast\Node\AbbreviationDef;
+use MarkupCarve\Carve\Ast\Node\CitationDefinition;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\Node\Footnote;
 use MarkupCarve\Carve\Ast\Node\Heading;
 use MarkupCarve\Carve\Ast\Node\InlineExtension;
 use MarkupCarve\Carve\Ast\Node\InlineFootnote;
 use MarkupCarve\Carve\Ast\Node\Link;
+use MarkupCarve\Carve\Ast\Node\LinkReferenceDefinition;
 use MarkupCarve\Carve\Ast\Node\Ruby;
 use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
+use MarkupCarve\Carve\Ast\Node\SnippetDefinition;
 use MarkupCarve\Carve\Ast\Node\Xref;
 use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ViewTransform;
+use MarkupCarve\Carve\Options;
 
 /**
  * The headings of one page render. Register `extension()` first, so it sees the resolved view before other transforms add
- * numbers or links to a heading. The inner HTML is read from the page, so notes, section numbers and references are the
- * same in both; a heading the render did not write has no entry.
+ * numbers or links to a heading. The inner HTML of a heading with an id is read from the page, so notes, section numbers
+ * and references are the same in both. A heading without an id cannot be found there and is rendered on its own.
  *
  * @internal
  */
@@ -35,7 +41,10 @@ final class HeadingOutline implements ViewTransform
 
     private ?Document $view = null;
 
-    public function __construct(private readonly bool $smartTypography)
+    /**
+     * @param \MarkupCarve\Carve\Options $single The options that render one heading of the view on its own.
+     */
+    public function __construct(private readonly Options $single)
     {
     }
 
@@ -56,29 +65,35 @@ final class HeadingOutline implements ViewTransform
      */
     public function of(string $html): array
     {
-        $headings = $this->headings();
-        if ($headings === []) {
+        if ($this->view === null) {
             return [];
         }
-        $rendered = $this->rendered($html);
-        // Only the order names a heading without an id, and raw HTML or a note may add headings to the page.
-        $ordered = count($rendered[''] ?? []) === count(array_filter($headings, fn (Heading $node): bool => $this->id($node) === ''));
+        $rendered = null;
+        $definitions = null;
         $next = [];
         $outline = [];
-        foreach ($headings as $heading) {
-            $id = $this->id($heading);
-            $position = $next[$id] = ($next[$id] ?? -1) + 1;
-            $inner = $rendered[$id][$position] ?? null;
-            if ($inner === null && ($id !== '' || !isset($rendered['']))) {
+        foreach ((new NodeWalker($this->view))->filter(Heading::class) as $heading) {
+            if (!$heading instanceof Heading) {
                 continue;
             }
-            $exact = $inner !== null && ($id !== '' || $ordered);
-            $labels = $exact ? $this->linkLabels($inner) : [];
-            $text = trim($this->text($heading, $labels));
+            $id = $this->id($heading);
+            if ($id === '') {
+                $definitions ??= $this->definitions($this->view);
+                $page = Carve::render($this->view->withChildren([$heading, ...$definitions]), $this->single);
+                $inner = $this->rendered($page)[''][0] ?? null;
+            } else {
+                $rendered ??= $this->rendered($html);
+                $position = $next[$id] = ($next[$id] ?? -1) + 1;
+                $inner = $rendered[$id][$position] ?? null;
+            }
+            if ($inner === null) {
+                continue;
+            }
+            $labels = $this->linkLabels($inner);
             $outline[] = [
                 'level' => $heading->level,
-                'text' => $text,
-                'html' => $exact ? $inner : htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+                'text' => trim($this->text($heading, $labels)),
+                'html' => $inner,
                 'id' => $id,
             ];
         }
@@ -87,30 +102,15 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
-     * The headings of the view in order. A note is written at the end of the page or not at all, so a heading in one is
-     * listed only when its id can name it.
-     *
-     * @return list<\MarkupCarve\Carve\Ast\Node\Heading>
+     * @return list<\MarkupCarve\Carve\Ast\BlockContent>
      */
-    private function headings(): array
+    private function definitions(Document $view): array
     {
-        if ($this->view === null) {
-            return [];
-        }
-        $inNote = [];
-        foreach ((new NodeWalker($this->view))->filter(Footnote::class) as $note) {
-            foreach ((new NodeWalker($note))->filter(Heading::class) as $node) {
-                $inNote[spl_object_id($node)] = true;
-            }
-        }
-        $headings = [];
-        foreach ((new NodeWalker($this->view))->filter(Heading::class) as $node) {
-            if ($node instanceof Heading && ($this->id($node) !== '' || !isset($inNote[spl_object_id($node)]))) {
-                $headings[] = $node;
-            }
-        }
-
-        return $headings;
+        return array_values(array_filter(
+            $view->children,
+            static fn (BlockContent $node): bool => $node instanceof LinkReferenceDefinition || $node instanceof Footnote
+                || $node instanceof AbbreviationDef || $node instanceof CitationDefinition || $node instanceof SnippetDefinition,
+        ));
     }
 
     private function id(Heading $heading): string
@@ -128,13 +128,18 @@ final class HeadingOutline implements ViewTransform
         $attribute = self::ATTRIBUTE;
         // A section takes the id of its heading, and a level above 6 is a `<div role="heading">`.
         $pattern = "~(?:<section((?:{$attribute})*)>\\s*)?<(?:(h[1-6])((?:{$attribute})*)|(div)((?:{$attribute})*?\\srole=\"heading\"(?:{$attribute})*))>(.*?)</(?:\\2|\\4)>~s";
-        // Trusted raw HTML may hold heading tags that are not elements of the page.
-        $html = preg_replace('~<!--.*?-->|<(script|style|template|textarea)\b.*?</\1>~si', '', $html) ?? $html;
-        preg_match_all($pattern, $html, $matches, PREG_SET_ORDER);
+        // Trusted raw HTML may hold heading tags that are not elements of the page. Blanks keep the offsets.
+        $elements = preg_replace_callback(
+            '~<!--.*?-->|<(script|style|template|textarea)\b.*?</\1>~si',
+            static fn (array $match): string => str_repeat(' ', strlen($match[0])),
+            $html,
+        ) ?? $html;
+        preg_match_all($pattern, $elements, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
         $rendered = [];
         foreach ($matches as $match) {
-            $id = preg_match('~\sid="([^"]*)"~', $match[3] . $match[5] . $match[1], $found) === 1 ? $this->decoded($found[1]) : '';
-            $rendered[$id][] = $match[6];
+            $attributes = $match[3][0] . $match[5][0] . $match[1][0];
+            $id = preg_match('~\sid="([^"]*)"~', $attributes, $found) === 1 ? $this->decoded($found[1]) : '';
+            $rendered[$id][] = substr($html, $match[6][1], strlen($match[6][0]));
         }
 
         return $rendered;
@@ -177,7 +182,7 @@ final class HeadingOutline implements ViewTransform
         if ($node instanceof Link && str_starts_with($node->href ?? '', '#')) {
             $this->label(rawurldecode(substr($node->href ?? '', 1)), $labels);
         }
-        if ($node instanceof SmartPunctuation && !$this->smartTypography) {
+        if ($node instanceof SmartPunctuation && !$this->single->smartTypography) {
             return $node->source;
         }
         $children = $node instanceof InlineFootnote || $node instanceof Ruby || $node instanceof InlineExtension
