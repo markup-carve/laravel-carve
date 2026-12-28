@@ -91,11 +91,16 @@ final class HeadingOutline implements ViewTransform
             if ($id !== '' && $found === []) {
                 continue;
             }
+            $times = 1;
             if (isset($unnamed[spl_object_id($heading)])) {
                 $inner = $unnamed[spl_object_id($heading)];
             } elseif ($id !== '' && count($found) === $total[$id]) {
                 $position = $next[$id] = ($next[$id] ?? -1) + 1;
                 $inner = $found[$position]['html'];
+            } elseif ($id !== '' && $total[$id] === 1 && !$this->single->rawHtml && count(array_unique(array_column($found, 'html'))) === 1) {
+                // The renderer of an extension wrote the heading more than once.
+                $inner = $found[0]['html'];
+                $times = count($found);
             } else {
                 $definitions ??= $this->definitions($this->view);
                 $page = Carve::render($this->view->withChildren([$heading, ...$definitions]), $this->single);
@@ -104,12 +109,13 @@ final class HeadingOutline implements ViewTransform
             if ($inner === null) {
                 continue;
             }
-            $outline[] = [
+            $entry = [
                 'level' => $heading->level,
                 'text' => trim($this->text($heading, $targets)),
                 'html' => $inner,
                 'id' => $id,
             ];
+            array_push($outline, ...array_fill(0, $times, $entry));
         }
 
         return $outline;

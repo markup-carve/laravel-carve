@@ -416,8 +416,10 @@ class HostIntegrationTest extends TestCase
             transform: static function (Claim $claim): ?BlockExtension {
                 $div = $claim->typedNode();
 
-                return $div instanceof Div
-                    ? new BlockExtension([], 'test.box', $div->children, '1', slots: new NodeSlots(['lead' => array_slice($div->children, 0, 1)]))
+                $lead = $div instanceof Div ? $div->children[0] ?? null : null;
+
+                return $div instanceof Div && $lead instanceof Node
+                    ? new BlockExtension([], 'test.box', $div->children, '1', slots: new NodeSlots(['lead' => [$lead]]))
                     : null;
             },
         );
@@ -426,6 +428,28 @@ class HostIntegrationTest extends TestCase
                 ->render("::: box\n= One\n\n= Two\n:::\n\n= After");
             self::assertSame(['One', 'Two', 'After'], array_column($result->toc(), 'text'));
         }
+    }
+
+    public function testTocListsAHeadingTheRendererWritesTwiceAsOftenAsThePage(): void
+    {
+        $body = static fn (Node $node): array => $node instanceof BlockExtension ? $node->fallback : [];
+        $extension = new ExtensionDefinition(
+            'test.twice',
+            '1',
+            matcher: new Matcher(BlockExtensionForm::Div, 'twice'),
+            transform: static function (Claim $claim): ?BlockExtension {
+                $div = $claim->typedNode();
+
+                return $div instanceof Div ? new BlockExtension([], 'test.twice', $div->children, '1') : null;
+            },
+            renderer: static fn (Node $node, RenderHost $host): OutputNode => $host->blocks([...$body($node), ...$body($node)]),
+        );
+        $result = (new CarveConverter(['extensions' => [$extension]]))
+            ->render("Text[^b]\n\n::: twice\n{#x}\n= One[^a]\n:::\n\n[^a]: alpha\n\n[^b]: beta");
+        $html = array_column($result->toc(), 'html');
+        self::assertCount(2, $html);
+        self::assertSame($html[0], $html[1]);
+        self::assertStringContainsString('<sup>2</sup>', $html[0]);
     }
 
     public function testTocKeepsTheOrderOfHeadingsWithAndWithoutAnOwnId(): void
