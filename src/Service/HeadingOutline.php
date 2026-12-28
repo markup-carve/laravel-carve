@@ -93,6 +93,13 @@ final class HeadingOutline implements ViewTransform
     private array $copies = [];
 
     /**
+     * The blocks that stand in no other block, by object id.
+     *
+     * @var array<int, true>|null
+     */
+    private ?array $top = null;
+
+    /**
      * The headings rendered on their own, by object id.
      *
      * @var array<int, PageHeading|null>
@@ -143,7 +150,7 @@ final class HeadingOutline implements ViewTransform
         if ($this->view === null) {
             return [];
         }
-        $this->copies = [];
+        [$this->copies, $this->top] = [[], null];
         [$this->inExtension, $this->alone, $this->definitions, $this->raw, $this->openRaw] = [[], [], null, null, false];
         $headings = $this->headingsIn($this->view, new NodeWalker($this->view));
         $targets = [];
@@ -210,7 +217,8 @@ final class HeadingOutline implements ViewTransform
         if (!array_key_exists($key, $this->alone)) {
             $this->definitions ??= $this->definitions($view);
             // An extension such as `heading_numbers` treats only a heading outside of other blocks as one of a section.
-            $block = isset($this->inExtension[$key]) ? new BlockQuote([$heading]) : $heading;
+            $this->top ??= array_fill_keys(array_map(spl_object_id(...), $view->children), true);
+            $block = isset($this->top[$key]) ? $heading : new BlockQuote([$heading]);
             $page = Carve::render($view->withChildren([$block, ...$this->definitions]), $this->single);
             $this->alone[$key] = $this->rendered($page)[$this->pageId($heading)][0] ?? null;
         }
@@ -601,7 +609,6 @@ final class HeadingOutline implements ViewTransform
                 [$left, $extra] = [[], []];
                 foreach ($headings as $position => $heading) {
                     $this->copies[spl_object_id($heading)] ??= $fallback[$position];
-                    $this->inExtension[spl_object_id($fallback[$position])] = true;
                 }
             }
             $levels = static fn (array $list): int => array_sum(array_map(static fn (Heading $heading): int => $heading->level, $list));

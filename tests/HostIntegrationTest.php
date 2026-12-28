@@ -553,14 +553,14 @@ class HostIntegrationTest extends TestCase
 
     public function testTocDoesNotNumberAHeadingThatThePageDoesNotNumber(): void
     {
-        $source = "T[^b]\n\n= A\n\n::: details \"More\"\n== B[^a]\n:::\n\n[^a]: x\n\n[^b]: y";
+        $source = "T[^b]\n\n= A\n\n> == Quoted\n\n::: details \"More\"\n== B[^a]\n:::\n\n[^a]: x\n\n[^b]: y";
         $factory = new ExtensionFactory();
         $extensions = [...$factory->create('details'), ...$factory->create('heading_numbers')];
         foreach (['static', 'interactive'] as $mode) {
             $result = (new CarveConverter(['headingIds' => 'off', 'mode' => $mode, 'extensions' => $extensions]))->render($source);
             $html = array_column($result->toc(), 'html');
-            self::assertSame(['<span class="section-number">1</span> A', 'B<a id="fnref2" href="#fn2" role="doc-noteref"><sup>2</sup></a>'], $html);
-            self::assertStringContainsString('<h2>' . $html[1] . '</h2>', $result->html);
+            self::assertSame(['<span class="section-number">1</span> A', 'Quoted', 'B<a id="fnref2" href="#fn2" role="doc-noteref"><sup>2</sup></a>'], $html);
+            self::assertStringContainsString('<h2>' . $html[2] . '</h2>', $result->html);
         }
     }
 
