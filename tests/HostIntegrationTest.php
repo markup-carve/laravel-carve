@@ -485,6 +485,12 @@ class HostIntegrationTest extends TestCase
             ["::: spoiler \"A\"\nx\n:::\n\n=== [A][nope]", $spoiler, '[A][nope]'],
             ["```=html\n<h1>A</h1>\n```\n\n= *A*", ['rawHtml' => true, 'extensions' => $class], '<strong>A</strong>'],
         ];
+        $cases[] = ["`<h1>`{=html}Intro`</h1>`{=html}\n\n= [Intro](/u)", ['rawHtml' => true, 'extensions' => $class], '<a href="/u">Intro</a>'];
+        $cases[] = [
+            ":::: tabs\n::: tab \"A\"\nx\n:::\n::::\n\n{.tabs-label}\n=== *A*",
+            ['mode' => 'static', 'extensions' => [...(new ExtensionFactory())->create('tabs'), ...$class]],
+            '<strong>A</strong>',
+        ];
         foreach ($cases as [$source, $options, $html]) {
             $toc = (new CarveConverter($options + ['headingIds' => 'off']))->render($source)->toc();
             self::assertSame([$html], array_column($toc, 'html'));

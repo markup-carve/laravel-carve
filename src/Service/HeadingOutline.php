@@ -63,7 +63,7 @@ final class HeadingOutline implements ViewTransform
      * @var list<class-string<\MarkupCarve\Carve\Ast\Node>>
      */
     private const PLAIN = [
-        Heading::class, Text::class, SmartPunctuation::class, SoftBreak::class, NonBreakingSpace::class, Emphasis::class, Strong::class,
+        Heading::class, Text::class, SoftBreak::class, NonBreakingSpace::class, Emphasis::class, Strong::class,
         Code::class, Span::class, Highlight::class, Underline::class, Strike::class, Link::class, Xref::class, FootnoteRef::class,
     ];
 
@@ -309,8 +309,11 @@ final class HeadingOutline implements ViewTransform
         foreach ($inView as $text => $keys) {
             $places = $onPage[$text] ?? [];
             $repeats = array_intersect_key(array_flip($keys), $this->inExtension) !== [];
-            if (count($places) > count($keys)) {
-                // Another renderer can write its own titles with a class.
+            if ($repeats && $alone && count($places) > count($keys)) {
+                // Another renderer can write its own titles, with other HTML or with a class.
+                $own = array_map(fn (int $key): string => $this->bare($this->alone($view, $headings[$key]) ?? ''), $keys);
+                $copies = array_filter($places, fn (array $place): bool => in_array($this->bare($place['html']), $own, true));
+                $places = count($copies) >= count($keys) ? array_values($copies) : $places;
                 $classes = array_map(static fn (int $key): string => $written[$key], $keys);
                 $alike = array_filter($places, static fn (array $place): bool => in_array($place['class'], $classes, true));
                 $places = count($alike) >= count($keys) ? array_values($alike) : $places;
@@ -396,13 +399,21 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
-     * The key of a heading on the page, without the note references and section numbers the page adds.
+     * The key of a heading on the page, as `textKey()` gives it for one of the view.
      */
     private function pageKey(int $level, string $html): string
     {
-        $text = (string)preg_replace('~<a [^>]*role="doc-noteref"[^>]*>.*?</a>|<span class="section-number">.*?</span>~s', '', $html);
+        return $this->textKey($level, $this->decoded(strip_tags($this->bare($html), '<img>')));
+    }
 
-        return $this->textKey($level, $this->decoded(strip_tags($text, '<img>')));
+    /**
+     * The inner HTML of a heading without its note references, resolved or not, and its section number.
+     */
+    private function bare(string $html): string
+    {
+        $added = '~<a [^>]*role="doc-noteref"[^>]*>.*?</a>|<span class="section-number">.*?</span>|\[\^[^\[\]]*\]~s';
+
+        return trim((string)preg_replace($added, '', $html));
     }
 
     /**
