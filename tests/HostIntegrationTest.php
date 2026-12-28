@@ -475,6 +475,7 @@ class HostIntegrationTest extends TestCase
 
     public function testTocTakesTheHtmlOfAHeadingAndNotOfATitleWithItsText(): void
     {
+        $factory = new ExtensionFactory();
         $spoiler = ['extensions' => (new ExtensionFactory())->create('spoiler'), 'mode' => 'static'];
         $cases = [
             ["::: spoiler \"Logo\"\n=== ![Logo](x.png)\n:::", $spoiler],
@@ -493,6 +494,12 @@ class HostIntegrationTest extends TestCase
         $cases[] = [
             ":::: tabs\n::: tab \"A\"\nx\n:::\n::::\n\n{.tabs-label}\n=== *A*",
             ['mode' => 'static', 'extensions' => [...(new ExtensionFactory())->create('tabs'), ...$class]],
+            '<strong>A</strong>',
+        ];
+        $title = $factory->create(['type' => 'default_attributes', 'defaults' => ['heading' => ['class' => 'tabs-label']]]);
+        $cases[] = [
+            "::: code-group\n```php [A]\nx\n```\n:::\n\n=== *A*",
+            ['mode' => 'static', 'extensions' => [...$factory->create(['type' => 'code_group', 'label_class' => 'x']), ...$title]],
             '<strong>A</strong>',
         ];
         foreach ($cases as [$source, $options, $html]) {

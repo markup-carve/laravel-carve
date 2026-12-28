@@ -308,9 +308,12 @@ final class HeadingOutline implements ViewTransform
                 $unsure[$this->pageKey($place['level'], $place['html'])] = true;
             }
         }
+        $dropped = [];
         $onPage = [];
         foreach ($kept as $place) {
             if (in_array($place['class'], $titles, true)) {
+                $dropped[$this->pageKey($place['level'], $place['html'])][] = $this->bare($place['html']);
+
                 continue;
             }
             $onPage[$this->pageKey($place['level'], $place['html'])][] = $place;
@@ -329,6 +332,10 @@ final class HeadingOutline implements ViewTransform
         $same = [];
         foreach ($inView as $text => $keys) {
             $places = $onPage[$text] ?? [];
+            if (array_diff($dropped[$text] ?? [], array_map(fn (array $place): string => $this->bare($place['html']), $places)) !== []) {
+                // A later transform can give a heading the class of a title.
+                continue;
+            }
             if (isset($unsure[$text]) && count(array_unique(array_column($places, 'html'))) > 1) {
                 continue;
             }
