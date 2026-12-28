@@ -205,6 +205,16 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
+     * The same for both copies of a heading in an extension node.
+     */
+    private function copyKey(Heading $heading): string
+    {
+        $id = $this->pageId($heading);
+
+        return $id !== '' ? '#' . $id : $this->textKey($heading->level, $this->text($heading, []));
+    }
+
+    /**
      * The headings below a node in document order. An extension node holds its content in its slots and once more in its
      * fallback, and the page shows one of the two, so each heading counts once.
      *
@@ -221,17 +231,26 @@ final class HeadingOutline implements ViewTransform
                 $headings = array_values(array_filter($headings, $named));
                 $fallback = array_values(array_filter($fallback, $named));
             }
-            $ids = [];
+            $left = [];
             foreach ($headings as $heading) {
-                $ids[$this->pageId($heading)] = true;
+                $key = $this->copyKey($heading);
+                $left[$key] = ($left[$key] ?? 0) + 1;
             }
+            $extra = [];
             foreach ($fallback as $heading) {
-                if (!isset($ids[$this->pageId($heading)])) {
-                    $headings[] = $heading;
+                $key = $this->copyKey($heading);
+                if (($left[$key] ?? 0) > 0) {
+                    $left[$key]--;
+                } else {
+                    $extra[] = $heading;
                 }
             }
+            if ($extra !== [] && array_sum($left) === 0) {
+                // The slots hold a part of the fallback, which has all of it in document order.
+                return $fallback;
+            }
 
-            return $headings;
+            return [...$headings, ...$extra];
         }
         $headings = [];
         foreach ($walker->children($node) as $child) {

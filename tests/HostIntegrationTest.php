@@ -15,10 +15,12 @@ use MarkupCarve\Carve\Ast\Node;
 use MarkupCarve\Carve\Ast\Node\BlockExtension;
 use MarkupCarve\Carve\Ast\Node\Div;
 use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Ast\Value\NodeSlots;
 use MarkupCarve\Carve\Carve as Engine;
 use MarkupCarve\Carve\CarveRenderError;
 use MarkupCarve\Carve\Export\ExportTarget;
 use MarkupCarve\Carve\Extension\Claim;
+use MarkupCarve\Carve\Extension\Details;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\Matcher;
 use MarkupCarve\Carve\Extension\Name;
@@ -402,6 +404,38 @@ class HostIntegrationTest extends TestCase
             $result = (new CarveConverter(['headingIds' => $ids, 'extensions' => [$extension]]))->render("::: box\n= In\n:::\n\n= After");
             self::assertSame(['In', 'After'], array_column($result->toc(), 'text'));
         }
+    }
+
+    public function testTocListsAHeadingThatOnlyTheFallbackHolds(): void
+    {
+        $extension = new ExtensionDefinition(
+            'test.box',
+            '1',
+            ['lead'],
+            matcher: new Matcher(BlockExtensionForm::Div, 'box'),
+            transform: static function (Claim $claim): ?BlockExtension {
+                $div = $claim->typedNode();
+
+                return $div instanceof Div
+                    ? new BlockExtension([], 'test.box', $div->children, '1', slots: new NodeSlots(['lead' => array_slice($div->children, 0, 1)]))
+                    : null;
+            },
+        );
+        foreach (['keep-case', 'off'] as $ids) {
+            $result = (new CarveConverter(['headingIds' => $ids, 'extensions' => [$extension]]))
+                ->render("::: box\n= One\n\n= Two\n:::\n\n= After");
+            self::assertSame(['One', 'Two', 'After'], array_column($result->toc(), 'text'));
+        }
+    }
+
+    public function testTocKeepsTheOrderOfHeadingsWithAndWithoutAnOwnId(): void
+    {
+        $extensions = array_map(
+            static fn (ExtensionDefinition $definition): ExtensionDefinition => $definition->withoutRenderers(),
+            array_values(Details::bundle()->definitions()),
+        );
+        $result = (new CarveConverter(['extensions' => $extensions]))->render("::: details\n= A\n\n{#i}\n= B\n\n= C\n:::");
+        self::assertSame(['A', 'i', 'C'], array_column($result->toc(), 'id'));
     }
 
     public function testAHeadingInANoteDoesNotShiftTheOthers(): void
