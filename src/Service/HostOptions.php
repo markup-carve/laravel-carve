@@ -58,6 +58,7 @@ final readonly class HostOptions
             roundtrip: $this->boolean('roundtrip', false),
             headingIds: HeadingIds::from($this->string('headingIds', 'keep-case')),
             headingShift: $this->integer('headingShift', 0),
+            idPrefix: $this->string('idPrefix', ''),
             softBreak: SoftBreak::from($this->string('softBreak', 'newline')),
             symbols: $this->symbols(),
             extensions: $this->extensions(),

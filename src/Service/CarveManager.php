@@ -17,7 +17,7 @@ use MarkupCarve\LaravelCarve\RenderedCarve;
 
 class CarveManager
 {
-    private ?CarveConverterInterface $rawConverter = null;
+    private ?CarveConverter $rawConverter = null;
 
     /**
      * @var array<string, \MarkupCarve\LaravelCarve\Service\CarveConverterInterface>
@@ -48,31 +48,33 @@ class CarveManager
 
     /**
      * Convert Carve markup to HTML using the named converter (or default).
+     *
+     * `$idPrefix` goes in front of every id and in-page link of the HTML; give each text of a page its own.
      */
-    public function toHtml(string $carve, ?string $converter = null): string
+    public function toHtml(string $carve, ?string $converter = null, ?string $idPrefix = null): string
     {
-        return $this->getConverter($converter)->toHtml($carve);
+        return $this->getHtmlConverter($converter, $idPrefix)->toHtml($carve);
     }
 
-    public function toHtmlFile(string $path, ?string $converter = null): string
+    public function toHtmlFile(string $path, ?string $converter = null, ?string $idPrefix = null): string
     {
-        return $this->getConverter($converter)->toHtmlFile($path);
+        return $this->getHtmlConverter($converter, $idPrefix)->toHtmlFile($path);
     }
 
     /**
      * @return array{value: string, warnings: list<array<string, mixed>>, dependencies: list<array{path: string, resolved: bool}>, suppressedWarnings: int}
      */
-    public function toHtmlFileWithReport(string $path, ?string $converter = null): array
+    public function toHtmlFileWithReport(string $path, ?string $converter = null, ?string $idPrefix = null): array
     {
-        return $this->getConverter($converter)->toHtmlFileWithReport($path);
+        return $this->getHtmlConverter($converter, $idPrefix)->toHtmlFileWithReport($path);
     }
 
     /**
      * Convert Carve markup to HTML without safe mode (trusted content only).
      */
-    public function toHtmlRaw(string $carve): string
+    public function toHtmlRaw(string $carve, ?string $idPrefix = null): string
     {
-        return $this->getRawConverter()->toHtml($carve);
+        return $this->getRawConverter()->withIdPrefix($idPrefix ?? '')->toHtml($carve);
     }
 
     /**
@@ -161,18 +163,18 @@ class CarveManager
         $this->resolved = [];
     }
 
-    public function render(string $source, ?string $converter = null): RenderedCarve
+    public function render(string $source, ?string $converter = null, ?string $idPrefix = null): RenderedCarve
     {
-        $instance = $this->getConverter($converter);
+        $instance = $this->getHtmlConverter($converter, $idPrefix);
 
         return $instance instanceof CarveConverter
             ? $instance->render($source)
             : new RenderedCarve($source, $instance->toHtml($source));
     }
 
-    public function renderFile(string $path, ?string $converter = null): RenderedCarve
+    public function renderFile(string $path, ?string $converter = null, ?string $idPrefix = null): RenderedCarve
     {
-        $instance = $this->getConverter($converter);
+        $instance = $this->getHtmlConverter($converter, $idPrefix);
         if ($instance instanceof CarveConverter) {
             return $instance->renderFile($path);
         }
@@ -275,7 +277,27 @@ class CarveManager
         return $this->resolved[$name];
     }
 
-    private function getRawConverter(): CarveConverterInterface
+    private function getHtmlConverter(?string $name, ?string $idPrefix): CarveConverterInterface
+    {
+        $converter = $this->getConverter($name);
+        if ($idPrefix === null) {
+            return $converter;
+        }
+        if ($converter instanceof CarveConverter) {
+            return $converter->withIdPrefix($idPrefix);
+        }
+        if ($idPrefix === '') {
+            return $converter;
+        }
+
+        throw new InvalidArgumentException(sprintf(
+            'Carve converter "%s" does not support an id prefix; it must extend %s.',
+            $name ?? $this->defaultConverter,
+            CarveConverter::class,
+        ));
+    }
+
+    private function getRawConverter(): CarveConverter
     {
         if ($this->rawConverter === null) {
             $this->rawConverter = new CarveConverter(options: ['rawHtml' => true]);

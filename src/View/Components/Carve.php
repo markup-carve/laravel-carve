@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace MarkupCarve\LaravelCarve\View\Components;
 
 use Illuminate\View\Component;
+use InvalidArgumentException;
 use MarkupCarve\LaravelCarve\RenderedCarve;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
 use Stringable;
 
 /**
- * <x-carve :source="$post->body" profile="comment" />
+ * <x-carve :source="$post->body" profile="comment" id-prefix="post-" />
  *
  * <x-carve>
  *     # Hello {{ $name }}
@@ -30,6 +31,7 @@ class Carve extends Component
     public function __construct(
         public RenderedCarve|string|null $source = null,
         public ?string $profile = null,
+        public ?string $idPrefix = null,
     ) {
     }
 
@@ -57,6 +59,10 @@ class Carve extends Component
     public function toHtml(Stringable|string $slot): string
     {
         if ($this->source instanceof RenderedCarve && $this->profile === null) {
+            if (($this->idPrefix ?? '') !== '') {
+                throw new InvalidArgumentException('An id prefix needs the profile to render with when the Carve source is already rendered; add the profile attribute to <x-carve>.');
+            }
+
             return $this->source->html;
         }
 
@@ -70,7 +76,7 @@ class Carve extends Component
         // and "&#039;" parses as a #039 tag.
         $source = ($this->source instanceof RenderedCarve ? $this->source->source : $this->source) ?? html_entity_decode(self::dedent($slot), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
-        return app(CarveManager::class)->toHtml($source, $this->profile);
+        return app(CarveManager::class)->toHtml($source, $this->profile, $this->idPrefix);
     }
 
     public static function dedent(string $text): string
