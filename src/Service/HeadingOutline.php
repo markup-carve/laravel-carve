@@ -24,6 +24,8 @@ use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ViewTransform;
+use MarkupCarve\Carve\Option\RenderMode;
+use MarkupCarve\Carve\Option\StandardRenderer;
 use MarkupCarve\Carve\Options;
 
 /**
@@ -41,13 +43,38 @@ final class HeadingOutline implements ViewTransform
      */
     private const ATTRIBUTE = '\s[^\s"=>]+(?:="[^"]*")?';
 
+    /**
+     * The headings the standard renderers write for a title in a static render.
+     *
+     * @var string
+     */
+    private const LABEL = '~^ class="(?:tabs-label|spoiler-title|code-group-label)"$~';
+
     private ?Document $view = null;
+
+    /**
+     * The extensions a renderer writes from their slots, true for a renderer of the host.
+     *
+     * @var array<string, bool>
+     */
+    private array $renderers = [];
 
     /**
      * @param \MarkupCarve\Carve\Options $single The options that render one heading of the view on its own.
      */
     public function __construct(private readonly Options $single)
     {
+        foreach ($single->extensions as $extension) {
+            $renderer = $single->renderers->byName[$extension->name] ?? null;
+            $own = $single->mode === RenderMode::Static ? $extension->buildTimeRenderer : $extension->renderer;
+            if ($renderer !== null || $own !== null) {
+                $standard = $renderer === null ? str_starts_with($extension->name, 'carve.') : $renderer instanceof StandardRenderer;
+                $this->renderers[$extension->name . ' ' . $extension->version] = !$standard;
+            } elseif ($extension->parent !== null) {
+                // The renderer of the parent reads its slots.
+                $this->renderers[$extension->name . ' ' . $extension->version] = false;
+            }
+        }
     }
 
     public function extension(): ExtensionDefinition
@@ -67,41 +94,41 @@ final class HeadingOutline implements ViewTransform
      */
     public function of(string $html): array
     {
-        if ($this->view === null) {
+        $view = $this->view;
+        if ($view === null) {
             return [];
         }
         $headings = [];
+        $uncertain = [];
+        $this->collect($view, new NodeWalker($view), null, $headings, $uncertain);
         $targets = [];
         $total = [];
-        foreach ((new NodeWalker($this->view))->filter(Heading::class) as $heading) {
-            if ($heading instanceof Heading) {
-                $headings[] = $heading;
-                $id = $this->id($heading);
-                $targets[$id] ??= $this->text($heading, []);
-                $pageId = $this->pageId($heading);
-                $total[$pageId] = ($total[$pageId] ?? 0) + 1;
-            }
+        foreach ($headings as $heading) {
+            $id = $this->id($heading);
+            $targets[$id] ??= $this->text($heading, []);
+            $pageId = $this->pageId($heading);
+            $total[$pageId] = ($total[$pageId] ?? 0) + 1;
         }
         unset($targets['']);
         $rendered = $this->rendered($html);
-        $unnamed = $this->unnamed($this->view, $headings, $html);
+        $unnamed = $this->unnamed($headings, $uncertain, $html);
         $definitions = null;
         $next = [];
         $outline = [];
-        foreach ($headings as $heading) {
+        foreach ($headings as $at => $heading) {
             $id = $this->pageId($heading);
             $found = $rendered[$id] ?? [];
             if ($id !== '' && $found === []) {
                 continue;
             }
-            if (isset($unnamed[spl_object_id($heading)])) {
-                $inner = $unnamed[spl_object_id($heading)];
+            if (isset($unnamed[$at])) {
+                $inner = $unnamed[$at];
             } elseif ($id !== '' && count($found) === $total[$id]) {
                 $position = $next[$id] = ($next[$id] ?? -1) + 1;
                 $inner = $found[$position];
             } else {
-                $definitions ??= $this->definitions($this->view);
-                $page = Carve::render($this->view->withChildren([$heading, ...$definitions]), $this->single);
+                $definitions ??= $this->definitions($view);
+                $page = Carve::render($view->withChildren([$heading, ...$definitions]), $this->single);
                 $inner = $this->rendered($page)[$id][0] ?? null;
             }
             if ($inner === null) {
@@ -119,73 +146,93 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
-     * The inner HTML of the headings without an id, by object id. They stand on the page in document order, before the notes;
-     * without the same number of headings there, none is certain.
+     * The headings below a node in page order. An extension holds its content twice, in its slots and in its fallback, and
+     * the page shows the slots only when a renderer writes it.
      *
-     * @param \MarkupCarve\Carve\Ast\Node\Document $view
+     * @param \MarkupCarve\Carve\Ast\Node $node
+     * @param \MarkupCarve\Carve\Ast\NodeWalker $walker
+     * @param \MarkupCarve\Carve\Ast\Node\Footnote|\MarkupCarve\Carve\Ast\Node\BlockExtension|null $inside The note, or the
+     *   extension with a renderer of the host, that holds the node.
      * @param list<\MarkupCarve\Carve\Ast\Node\Heading> $headings
+     * @param array<int, \MarkupCarve\Carve\Ast\Node\Footnote|\MarkupCarve\Carve\Ast\Node\BlockExtension> $uncertain The
+     *   holder of a heading by the position of the heading in the list.
+     */
+    private function collect(Node $node, NodeWalker $walker, Footnote|BlockExtension|null $inside, array &$headings, array &$uncertain): void
+    {
+        if ($node instanceof Heading) {
+            if ($inside !== null) {
+                $uncertain[count($headings)] = $inside;
+            }
+            $headings[] = $node;
+
+            return;
+        }
+        if ($node instanceof Footnote) {
+            $inside ??= $node;
+        }
+        $children = null;
+        if ($node instanceof BlockExtension) {
+            $host = $this->renderers[$node->name . ' ' . $node->version] ?? null;
+            if ($host === null) {
+                $children = $node->fallback;
+            } else {
+                $inside = $host ? $node : $inside;
+                $children = $walker->children($node->withFallback([]));
+            }
+        }
+        foreach ($children ?? $walker->children($node) as $child) {
+            if ($child instanceof Node) {
+                $this->collect($child, $walker, $inside, $headings, $uncertain);
+            }
+        }
+    }
+
+    /**
+     * The inner HTML of the headings without an id, by their position in the list. They stand on the page in document order,
+     * before the notes; without the same number of headings there, none is certain.
+     *
+     * @param list<\MarkupCarve\Carve\Ast\Node\Heading> $headings
+     * @param array<int, \MarkupCarve\Carve\Ast\Node\Footnote|\MarkupCarve\Carve\Ast\Node\BlockExtension> $uncertain
      * @param string $html
      *
      * @return array<int, string>
      */
-    private function unnamed(Document $view, array $headings, string $html): array
+    private function unnamed(array $headings, array $uncertain, string $html): array
     {
-        $unnamed = [];
-        foreach ($headings as $heading) {
-            if ($this->pageId($heading) === '') {
-                $unnamed[spl_object_id($heading)] = true;
-            }
-        }
-        if ($unnamed === []) {
-            return [];
-        }
-        $walker = new NodeWalker($view);
-        foreach ($walker->all() as $node) {
-            if (!$node instanceof Footnote && !$node instanceof BlockExtension) {
+        $positions = [];
+        foreach ($headings as $at => $heading) {
+            if ($this->pageId($heading) !== '') {
                 continue;
             }
-            foreach ($this->headingsIn($node, $walker) as $heading) {
-                if ($node instanceof BlockExtension && $this->pageId($heading) === '') {
-                    // The view holds the content of an extension more than once, and a renderer can write its own headings.
-                    return [];
-                }
-                unset($unnamed[spl_object_id($heading)]);
+            $inside = $uncertain[$at] ?? null;
+            if ($inside instanceof BlockExtension) {
+                // A renderer of the host can leave out headings and write its own.
+                return [];
+            }
+            if ($inside === null) {
+                $positions[] = $at;
             }
         }
-        $notes = strrpos($html, '<section role="doc-endnotes"');
-        $found = $this->rendered($notes === false ? $html : substr($html, 0, $notes))[''] ?? [];
-
-        if (count($found) !== count($unnamed)) {
+        if ($positions === []) {
             return [];
         }
-        $unnamed = array_combine(array_keys($unnamed), $found);
-        foreach ($this->single->rawHtml ? $headings : [] as $heading) {
-            foreach ((new NodeWalker($heading))->all() as $node) {
+        $notes = strrpos($html, '<section role="doc-endnotes"');
+        $found = $this->rendered($notes === false ? $html : substr($html, 0, $notes), $this->single->mode === RenderMode::Static)[''] ?? [];
+
+        if (count($found) !== count($positions)) {
+            return [];
+        }
+        $unnamed = array_combine($positions, $found);
+        foreach ($this->single->rawHtml ? $positions : [] as $at) {
+            foreach ((new NodeWalker($headings[$at]))->all() as $node) {
                 if ($node instanceof RawInline) {
                     // Raw HTML can end the heading early on the page.
-                    unset($unnamed[spl_object_id($heading)]);
+                    unset($unnamed[$at]);
                 }
             }
         }
 
         return $unnamed;
-    }
-
-    /**
-     * @return list<\MarkupCarve\Carve\Ast\Node\Heading>
-     */
-    private function headingsIn(Node $node, NodeWalker $walker): array
-    {
-        $headings = [];
-        foreach ($walker->children($node) as $child) {
-            if ($child instanceof Heading) {
-                $headings[] = $child;
-            } else {
-                array_push($headings, ...$this->headingsIn($child, $walker));
-            }
-        }
-
-        return $headings;
     }
 
     /**
@@ -214,9 +261,12 @@ final class HeadingOutline implements ViewTransform
      * The inner HTML of the page's headings by id, each list in page order. The lookahead keeps an unclosed raw heading from
      * hiding the next one.
      *
+     * @param string $html
+     * @param bool $skipLabels Leaves out the headings that a static render writes for the titles of tabs and the like.
+     *
      * @return array<string, list<string>>
      */
-    private function rendered(string $html): array
+    private function rendered(string $html, bool $skipLabels = false): array
     {
         $attribute = self::ATTRIBUTE;
         // A section takes the id of its heading, and a level above 6 is a `<div role="heading">`.
@@ -232,6 +282,9 @@ final class HeadingOutline implements ViewTransform
             }
             $seen[$start] = true;
             $match = array_column($groups, 0);
+            if ($skipLabels && preg_match(self::LABEL, $match[3]) === 1) {
+                continue;
+            }
             $id = preg_match('~\sid="([^"]*)"~', $match[3] . $match[5] . $match[1], $found) === 1 ? $this->decoded($found[1]) : '';
             $rendered[$id][] = $match[6];
         }

@@ -14,8 +14,11 @@ use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Carve as Engine;
 use MarkupCarve\Carve\CarveRenderError;
 use MarkupCarve\Carve\Export\ExportTarget;
+use MarkupCarve\Carve\Extension\Details;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\Name;
+use MarkupCarve\Carve\Extension\Spoiler;
+use MarkupCarve\Carve\Extension\Tabs;
 use MarkupCarve\LaravelCarve\Casts\AsCarve;
 use MarkupCarve\LaravelCarve\Casts\AsCarveDocument;
 use MarkupCarve\LaravelCarve\Facades\Carve;
@@ -354,6 +357,53 @@ class HostIntegrationTest extends TestCase
         foreach ($toc as $entry) {
             self::assertStringStartsWith($entry['text'] . '<a ', $entry['html']);
         }
+    }
+
+    /**
+     * @param string $source
+     * @param list<string> $texts
+     */
+    #[DataProvider('containerHeadings')]
+    public function testTocListsAHeadingInAContainerOnce(string $source, array $texts): void
+    {
+        $factory = new ExtensionFactory();
+        $extensions = [...$factory->create('details'), ...$factory->create('spoiler'), ...$factory->create('tabs')];
+        $bare = [Details::bundle()->withoutRenderers(), Spoiler::bundle()->withoutRenderers(), Tabs::bundle()->withoutRenderers()];
+        $source = "Text[^c]\n\n{$source}\n\n= After[^b]\n\n[^a]: alpha\n\n[^b]: beta\n\n[^c]: gamma";
+        foreach (['keep-case', 'off'] as $ids) {
+            foreach ([['extensions' => $extensions], ['extensions' => $extensions, 'mode' => 'static'], ['extensions' => $bare]] as $options) {
+                $result = (new CarveConverter($options + ['headingIds' => $ids]))->render($source);
+                self::assertSame([...$texts, 'After'], array_column($result->toc(), 'text'));
+                self::assertSame($ids === 'off' ? array_fill(0, count($texts) + 1, '') : [...$texts, 'After'], array_column($result->toc(), 'id'));
+                foreach ($result->toc() as $entry) {
+                    self::assertStringContainsString('<sup>', $entry['html']);
+                    self::assertSame(1, substr_count($result->html, '>' . $entry['html'] . '</h1>'));
+                }
+            }
+        }
+    }
+
+    /**
+     * @return array<string, array{string, list<string>}>
+     */
+    public static function containerHeadings(): array
+    {
+        return [
+            'details' => ["::: details \"More\"\n= Inside[^a]\n:::", ['Inside']],
+            'spoiler' => ["::: spoiler \"More\"\n= Inside[^a]\n:::", ['Inside']],
+            'tabs' => [":::: tabs\n::: tab \"A\"\n= One[^a]\n:::\n::: tab \"B\"\n= Two[^b]\n:::\n::::", ['One', 'Two']],
+            'details in a tab' => ["::::: tabs\n:::: tab \"A\"\n::: details \"More\"\n= Deep[^a]\n:::\n::::\n:::::", ['Deep']],
+        ];
+    }
+
+    public function testAHostRendererDoesNotMixUpTheHeadingsWithoutIds(): void
+    {
+        $toc = (new CarveConverter([
+            'headingIds' => 'off',
+            'extensions' => (new ExtensionFactory())->create('details'),
+            'renderers' => ['carve.details' => static fn (): string => '<h1>Own</h1>'],
+        ]))->render("::: details \"More\"\n= Inside\n:::\n\n= After")->toc();
+        self::assertSame(['Inside', 'After'], array_column($toc, 'html'));
     }
 
     public function testTocWithoutIdsDoesNotRenderAgain(): void
