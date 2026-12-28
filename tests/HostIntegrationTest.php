@@ -362,6 +362,8 @@ class HostIntegrationTest extends TestCase
             ],
             'heading like a tab title' => [":::: tabs\n::: tab \"A\"\n=== A[^b]\n:::\n::::\n\n= B[^a]" . $notes, $off + $tabs + ['mode' => 'static'], ['A', 'B']],
             'math and image in details' => ["Text[^b]\n\n::: details \"More\"\n= $`x`[^a]\n\n= ![alt](x.png) pic[^c]\n:::" . $notes, $off + $details, ['x', 'alt pic']],
+            'shifted heading in details' => ["Text[^b]\n\n::: details \"More\"\n= Inside[^a]\n:::" . $notes, $off + $details + ['headingShift' => 1], ['Inside']],
+            'shifted heading in tabs without a renderer' => [$tabbed . $notes, $off + $plainTabs + ['headingShift' => 1], ['One', 'Two', 'After']],
             'section numbers in details' => [
                 "= One\n\n::: details \"More\"\n= Two[^a]\n:::\n\n= Three" . $notes, $off + [
                     'extensions' => [...$details['extensions'], ...(new ExtensionFactory())->create('heading_numbers')],
@@ -477,6 +479,21 @@ class HostIntegrationTest extends TestCase
         foreach ($cases as [$source, $options]) {
             $toc = (new CarveConverter($options + ['headingIds' => 'off']))->render($source)->toc();
             self::assertSame(['<img src="x.png" alt="Logo">'], array_column($toc, 'html'));
+        }
+    }
+
+    public function testTocDoesNotCountARawHeadingAsACopy(): void
+    {
+        $extensions = array_map(
+            static fn (ExtensionDefinition $definition): ExtensionDefinition => $definition->withoutRenderers(),
+            array_values(Details::bundle()->definitions()),
+        );
+        $source = "```=html\n<h1 id=\"A\">A</h1>\n```\n\n::: details\n= A\n:::";
+        foreach ([$extensions, (new ExtensionFactory())->create('details')] as $list) {
+            foreach (['keep-case', 'off'] as $ids) {
+                $toc = (new CarveConverter(['headingIds' => $ids, 'rawHtml' => true, 'extensions' => $list]))->render($source)->toc();
+                self::assertCount(1, $toc);
+            }
         }
     }
 
