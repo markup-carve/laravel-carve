@@ -103,6 +103,11 @@ final class HeadingOutline implements ViewTransform
     private ?array $raw = null;
 
     /**
+     * Whether raw HTML of the document opens a heading that it does not close in the same node.
+     */
+    private bool $openRaw = false;
+
+    /**
      * @param \MarkupCarve\Carve\Options $single The options that render one heading of the view on its own.
      */
     public function __construct(private readonly Options $single)
@@ -129,7 +134,7 @@ final class HeadingOutline implements ViewTransform
         if ($this->view === null) {
             return [];
         }
-        [$this->inExtension, $this->alone, $this->definitions, $this->raw] = [[], [], null, null];
+        [$this->inExtension, $this->alone, $this->definitions, $this->raw, $this->openRaw] = [[], [], null, null, false];
         $headings = $this->headingsIn($this->view, new NodeWalker($this->view));
         $targets = [];
         $named = [];
@@ -159,10 +164,10 @@ final class HeadingOutline implements ViewTransform
                 $shown = $own === null ? [] : [['at' => $at] + $own];
             }
             $repeated = $repeated || count($shown) > 1;
-            foreach ($shown as ['html' => $inner, 'at' => $at]) {
+            foreach ($shown as ['level' => $level, 'html' => $inner, 'at' => $at]) {
                 $entries[] = [
                     $at, [
-                        'level' => $heading->level,
+                        'level' => $level ?: $heading->level,
                         'text' => trim($this->text($heading, $targets)),
                         'html' => $inner,
                         'id' => $id,
@@ -292,6 +297,10 @@ final class HeadingOutline implements ViewTransform
         $written = array_map(static fn (Heading $heading): string => implode(' ', $heading->attrs->classes ?? []), $headings);
         $titles = array_diff(self::TITLES, $written);
         $kept = $this->withoutRaw($view, $found);
+        if ($this->openRaw) {
+            // The page has a heading of raw HTML and text of the document, which cannot be told from one of the document.
+            return [];
+        }
         $unsure = [];
         foreach (count($kept) < count($found) ? $kept : [] as $place) {
             if (isset($this->raw[$this->rawKey($place)])) {
@@ -379,11 +388,14 @@ final class HeadingOutline implements ViewTransform
     {
         $raw = [];
         if ($node instanceof RawBlock || $node instanceof RawInline) {
+            $opened = (int)preg_match_all('~<h[1-6][\s>]|\srole="heading"~', $node->value);
             foreach ($this->rendered($node->value) as $places) {
+                $opened -= count($places);
                 foreach ($places as $place) {
                     $raw[$this->rawKey($place)] = ($raw[$this->rawKey($place)] ?? 0) + 1;
                 }
             }
+            $this->openRaw = $this->openRaw || $opened > 0;
 
             return $raw;
         }

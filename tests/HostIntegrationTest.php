@@ -523,10 +523,12 @@ class HostIntegrationTest extends TestCase
             array_values(Details::bundle()->definitions()),
         );
         $source = "```=html\n<h1 id=\"A\">A</h1>\n```\n\n::: details\n= A\n:::";
+        $pieces = "`<h1 id=\"A\">`{=html}A`</h1>`{=html}\n\n::: details\n= A\n:::";
         foreach ([$extensions, (new ExtensionFactory())->create('details')] as $list) {
             foreach (['keep-case', 'off'] as $ids) {
-                $toc = (new CarveConverter(['headingIds' => $ids, 'rawHtml' => true, 'extensions' => $list]))->render($source)->toc();
-                self::assertCount(1, $toc);
+                $converter = new CarveConverter(['headingIds' => $ids, 'rawHtml' => true, 'extensions' => $list]);
+                self::assertCount(1, $converter->render($source)->toc());
+                self::assertCount(1, $converter->render($pieces)->toc());
             }
         }
     }
