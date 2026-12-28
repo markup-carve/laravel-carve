@@ -510,6 +510,11 @@ class HostIntegrationTest extends TestCase
             'A<a id="fnref1" href="#fn1" role="doc-noteref"><sup>1</sup></a>',
         ];
         $cases[] = [
+            "::: code-group\n```php [A]\nx\n```\n:::\n\n=== A",
+            ['mode' => 'static', 'extensions' => [...$label, ...$factory->create('heading_numbers'), ...$title]],
+            '<span class="section-number">1</span> A',
+        ];
+        $cases[] = [
             "::: code-group\n```php [A]\nx\n```\n\n```js [B]\ny\n```\n:::\n\n=== *A*",
             ['mode' => 'static', 'extensions' => [...$label, ...$id]],
             '<strong>A</strong>',

@@ -38,6 +38,7 @@ use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ViewTransform;
 use MarkupCarve\Carve\Option\HeadingIds;
+use MarkupCarve\Carve\Option\RenderMode;
 use MarkupCarve\Carve\Options;
 
 /**
@@ -340,7 +341,8 @@ final class HeadingOutline implements ViewTransform
                 continue;
             }
             $repeats = array_intersect_key(array_flip($keys), $this->inExtension) !== [];
-            if ($repeats && $renders && count($places) > count($keys)) {
+            $looks = array_unique(array_map(fn (array $place): string => $place['class'] . '>' . $this->bare($place['html']), $places));
+            if ($repeats && $renders && count($places) > count($keys) && count($looks) > 1) {
                 // Another renderer can write its own titles, with other HTML or with a class.
                 $alone = array_map(fn (int $key): ?array => $this->alone($view, $headings[$key]), $keys);
                 $own = array_map(fn (?array $place): string => $this->bare($place['html'] ?? ''), $alone);
@@ -365,6 +367,18 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
+     * The inner HTML of a heading with a mark for each note reference and section number, which differ on a page of its own.
+     */
+    private function unnumbered(string $html): string
+    {
+        return (string)preg_replace(
+            ['~<a [^>]*role="doc-noteref"[^>]*>.*?</a>~s', '~<span class="section-number">.*?</span>~s'],
+            ['<sup>', '<span>'],
+            $html,
+        );
+    }
+
+    /**
      * Whether places with a class that the view does not have hold the headings and not titles of a renderer.
      *
      * @param \MarkupCarve\Carve\Ast\Node\Document $view
@@ -375,14 +389,14 @@ final class HeadingOutline implements ViewTransform
      */
     private function isOwn(Document $view, array $headings, array $keys, array $written, array $places): bool
     {
-        $notes = 'role="doc-noteref"';
+        // The shipped renderers write titles as headings in static mode only, and a configured title can have any class.
+        $static = $this->single->mode === RenderMode::Static;
         foreach ($places as $position => ['class' => $class, 'html' => $html]) {
             $key = $keys[$position];
-            if ($class === '' || $class === $written[$key]) {
+            if (!$static && ($class === '' || $class === $written[$key])) {
                 continue;
             }
-            $own = $this->alone($view, $headings[$key])['html'] ?? '';
-            if ($this->bare($own) !== $this->bare($html) || substr_count($own, $notes) !== substr_count($html, $notes)) {
+            if ($this->unnumbered($this->alone($view, $headings[$key])['html'] ?? '') !== $this->unnumbered($html)) {
                 return false;
             }
         }
