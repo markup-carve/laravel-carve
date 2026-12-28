@@ -7,6 +7,7 @@ namespace MarkupCarve\LaravelCarve\Service;
 use MarkupCarve\Carve\Ast\BlockContent;
 use MarkupCarve\Carve\Ast\Node;
 use MarkupCarve\Carve\Ast\Node\AbbreviationDef;
+use MarkupCarve\Carve\Ast\Node\BlockExtension;
 use MarkupCarve\Carve\Ast\Node\CitationDefinition;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\Node\Footnote;
@@ -14,6 +15,7 @@ use MarkupCarve\Carve\Ast\Node\Heading;
 use MarkupCarve\Carve\Ast\Node\InlineExtension;
 use MarkupCarve\Carve\Ast\Node\InlineFootnote;
 use MarkupCarve\Carve\Ast\Node\LinkReferenceDefinition;
+use MarkupCarve\Carve\Ast\Node\RawInline;
 use MarkupCarve\Carve\Ast\Node\Ruby;
 use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
 use MarkupCarve\Carve\Ast\Node\SnippetDefinition;
@@ -27,8 +29,8 @@ use MarkupCarve\Carve\Options;
 /**
  * The headings of one page render. Register `extension()` first, so it sees the resolved view before other transforms add
  * numbers or links to a heading. The inner HTML of a heading is read from the page by its id, so notes, section numbers and
- * references are the same in both. A heading the page does not name for certain (no id, or raw HTML with the same id) is
- * rendered on its own.
+ * references are the same in both. A heading without an id is found by its position. One the page does not show for certain
+ * is rendered on its own.
  *
  * @internal
  */
@@ -82,6 +84,7 @@ final class HeadingOutline implements ViewTransform
         }
         unset($targets['']);
         $rendered = $this->rendered($html);
+        $unnamed = $this->unnamed($this->view, $headings, $html);
         $definitions = null;
         $next = [];
         $outline = [];
@@ -91,7 +94,9 @@ final class HeadingOutline implements ViewTransform
             if ($id !== '' && $found === []) {
                 continue;
             }
-            if ($id !== '' && count($found) === $total[$id]) {
+            if (isset($unnamed[spl_object_id($heading)])) {
+                $inner = $unnamed[spl_object_id($heading)];
+            } elseif ($id !== '' && count($found) === $total[$id]) {
                 $position = $next[$id] = ($next[$id] ?? -1) + 1;
                 $inner = $found[$position];
             } else {
@@ -111,6 +116,76 @@ final class HeadingOutline implements ViewTransform
         }
 
         return $outline;
+    }
+
+    /**
+     * The inner HTML of the headings without an id, by object id. They stand on the page in document order, before the notes;
+     * without the same number of headings there, none is certain.
+     *
+     * @param \MarkupCarve\Carve\Ast\Node\Document $view
+     * @param list<\MarkupCarve\Carve\Ast\Node\Heading> $headings
+     * @param string $html
+     *
+     * @return array<int, string>
+     */
+    private function unnamed(Document $view, array $headings, string $html): array
+    {
+        $unnamed = [];
+        foreach ($headings as $heading) {
+            if ($this->pageId($heading) === '') {
+                $unnamed[spl_object_id($heading)] = true;
+            }
+        }
+        if ($unnamed === []) {
+            return [];
+        }
+        $walker = new NodeWalker($view);
+        foreach ($walker->all() as $node) {
+            if (!$node instanceof Footnote && !$node instanceof BlockExtension) {
+                continue;
+            }
+            foreach ($this->headingsIn($node, $walker) as $heading) {
+                if ($node instanceof BlockExtension && $this->pageId($heading) === '') {
+                    // The view holds the content of an extension more than once, and a renderer can write its own headings.
+                    return [];
+                }
+                unset($unnamed[spl_object_id($heading)]);
+            }
+        }
+        $notes = strrpos($html, '<section role="doc-endnotes"');
+        $found = $this->rendered($notes === false ? $html : substr($html, 0, $notes))[''] ?? [];
+
+        if (count($found) !== count($unnamed)) {
+            return [];
+        }
+        $unnamed = array_combine(array_keys($unnamed), $found);
+        foreach ($this->single->rawHtml ? $headings : [] as $heading) {
+            foreach ((new NodeWalker($heading))->all() as $node) {
+                if ($node instanceof RawInline) {
+                    // Raw HTML can end the heading early on the page.
+                    unset($unnamed[spl_object_id($heading)]);
+                }
+            }
+        }
+
+        return $unnamed;
+    }
+
+    /**
+     * @return list<\MarkupCarve\Carve\Ast\Node\Heading>
+     */
+    private function headingsIn(Node $node, NodeWalker $walker): array
+    {
+        $headings = [];
+        foreach ($walker->children($node) as $child) {
+            if ($child instanceof Heading) {
+                $headings[] = $child;
+            } else {
+                array_push($headings, ...$this->headingsIn($child, $walker));
+            }
+        }
+
+        return $headings;
     }
 
     /**
@@ -146,9 +221,17 @@ final class HeadingOutline implements ViewTransform
         $attribute = self::ATTRIBUTE;
         // A section takes the id of its heading, and a level above 6 is a `<div role="heading">`.
         $pattern = "~(?=(?:<section((?:{$attribute})*)>\\s*)?<(?:(h[1-6])((?:{$attribute})*)|(div)((?:{$attribute})*?\\srole=\"heading\"(?:{$attribute})*))>(.*?)</(?:\\2|\\4)>)~s";
-        preg_match_all($pattern, $html, $matches, PREG_SET_ORDER);
+        preg_match_all($pattern, $html, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
         $rendered = [];
-        foreach ($matches as $match) {
+        $seen = [];
+        foreach ($matches as $groups) {
+            // A heading in a section matches with it and once more on its own.
+            $start = max($groups[2][1], $groups[4][1]);
+            if (isset($seen[$start])) {
+                continue;
+            }
+            $seen[$start] = true;
+            $match = array_column($groups, 0);
             $id = preg_match('~\sid="([^"]*)"~', $match[3] . $match[5] . $match[1], $found) === 1 ? $this->decoded($found[1]) : '';
             $rendered[$id][] = $match[6];
         }

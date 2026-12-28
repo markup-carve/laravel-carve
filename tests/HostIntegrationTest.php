@@ -10,9 +10,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Str;
+use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Carve as Engine;
 use MarkupCarve\Carve\CarveRenderError;
 use MarkupCarve\Carve\Export\ExportTarget;
+use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\Name;
 use MarkupCarve\LaravelCarve\Casts\AsCarve;
 use MarkupCarve\LaravelCarve\Casts\AsCarveDocument;
@@ -20,6 +22,7 @@ use MarkupCarve\LaravelCarve\Facades\Carve;
 use MarkupCarve\LaravelCarve\RenderedCarve;
 use MarkupCarve\LaravelCarve\Service\CarveConverter;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
+use MarkupCarve\LaravelCarve\Service\ExtensionFactory;
 use MarkupCarve\LaravelCarve\Service\SourcePositions;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -292,6 +295,78 @@ class HostIntegrationTest extends TestCase
         foreach ($html as $heading) {
             self::assertStringContainsString('<h1>' . $heading . '</h1>', $result->html);
         }
+    }
+
+    /**
+     * @param string $source
+     * @param array<string, mixed> $options
+     * @param list<string> $texts
+     */
+    #[DataProvider('unnamedHeadings')]
+    public function testTocKeepsTheFootnoteNumbersOfThePage(string $source, array $options, array $texts): void
+    {
+        $result = (new CarveConverter($options))->render($source);
+        self::assertSame($texts, array_column($result->toc(), 'text'));
+        foreach ($result->toc() as $entry) {
+            self::assertStringContainsString('>' . $entry['html'] . '</h' . $entry['level'] . '>', $result->html);
+        }
+    }
+
+    /**
+     * @return array<string, array{string, array<string, mixed>, list<string>}>
+     */
+    public static function unnamedHeadings(): array
+    {
+        $off = ['headingIds' => 'off'];
+        $notes = "\n\n[^a]: alpha[^c]\n\n[^b]: beta\n\n[^c]: gamma";
+        $part = static fn (array $request): array => ['id' => $request['path'] ?? 'part.crv', 'text' => "Text[^x]\n\n= Part[^a]\n\n[^a]: own\n\n[^x]: other"];
+        $details = ['extensions' => (new ExtensionFactory())->create('details')];
+
+        return [
+            'no ids' => ["Text[^b]\n\n= One[^a]\n\n> = Two^[own] and[^b]\n\n== Three[^c]" . $notes, $off, ['One', 'Two and', 'Three']],
+            'no sections' => ["Text[^b]\n\n= One[^a]" . $notes, $off + ['sections' => false], ['One']],
+            'some ids' => ["Text[^b]\n\n= One[^a]\n\n{#two}\n= Two[^c]" . $notes, $off, ['One', 'Two']],
+            'included file' => ["= One[^a]\n\n{{ part.crv }}\n\n= Two[^b]" . $notes, $off + ['includes' => ['resolver' => $part]], ['One', 'Part', 'Two']],
+            'missing include' => ["Text[^b]\n\n= One[^a]\n\n{{ missing.crv }}" . $notes, $off, ['One']],
+            'title with a note' => ["::: note \"T[^b]\"\n= One[^a]\n:::" . $notes, $off, ['One']],
+            'note in an extension' => ["::: details \"More\"\nText[^b]\n:::\n\n= One[^a]" . $notes, $off + $details, ['One']],
+            'section numbers' => ["> = Nested\n\n= Top[^a]" . $notes, $off + ['extensions' => (new ExtensionFactory())->create('heading_numbers')], ['Nested', 'Top']],
+            'profile without headings' => ['= One' . $notes, $off + ['profile' => 'comment'], []],
+        ];
+    }
+
+    public function testAHeadingInANoteDoesNotShiftTheOthers(): void
+    {
+        foreach (['[^n]', ''] as $use) {
+            $result = (new CarveConverter(['headingIds' => 'off']))
+                ->render("[^n]: Note\n\n    = Inner\n\nText[^b]\n\n= One[^a]\n\nEnd{$use}\n\n[^a]: alpha\n\n[^b]: beta");
+            $entries = array_column($result->toc(), 'html', 'text');
+            self::assertStringContainsString('<sup>2</sup>', $entries['One']);
+            self::assertStringContainsString('>' . $entries['One'] . '</h1>', $result->html);
+        }
+    }
+
+    public function testAHeadingInAnExtensionIsNotMixedUpWithAnotherElement(): void
+    {
+        $converter = new CarveConverter(['headingIds' => 'off', 'extensions' => (new ExtensionFactory())->create('details')]);
+        $toc = $converter->render("::: {role=heading}\nBox\n:::\n\n::: details \"More\"\n== In[^a]\n:::\n\n= Last[^b]\n\n[^a]: alpha\n\n[^b]: beta")->toc();
+        self::assertNotEmpty($toc);
+        foreach ($toc as $entry) {
+            self::assertStringStartsWith($entry['text'] . '<a ', $entry['html']);
+        }
+    }
+
+    public function testTocWithoutIdsDoesNotRenderAgain(): void
+    {
+        $renders = 0;
+        $count = new ExtensionDefinition('test.count', '1', documentTransform: static function (Document $view) use (&$renders): Document {
+            $renders++;
+
+            return $view;
+        });
+        $converter = new CarveConverter(['headingIds' => 'off', 'extensions' => [$count]]);
+        self::assertCount(3, $converter->render("= One\n\n= Two\n\n= Three")->toc());
+        self::assertSame(1, $renders);
     }
 
     public function testMetadataDoesNotRenderThePageAgain(): void
