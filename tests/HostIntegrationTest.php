@@ -465,6 +465,10 @@ class HostIntegrationTest extends TestCase
                     ->render("Text[^b]\n\n::: twice\n{$source}\n:::\n\n[^a]: alpha\n\n[^b]: beta");
                 self::assertSame(['A', 'B', 'A', 'B'], array_column($result->toc(), 'text'));
                 self::assertSame(2, substr_count(implode('', array_column($result->toc(), 'html')), '<sup>2</sup>'));
+                $raw = "\n\n```=html\n<!-- <h2> --><h2 class='x'>Raw</h2>\n```";
+                $result = (new CarveConverter(['rawHtml' => true] + $options + ['extensions' => [$extension]]))
+                    ->render("::: twice\n{$source}\n:::{$raw}");
+                self::assertSame(['A', 'B', 'A', 'B'], array_column($result->toc(), 'text'));
             }
         }
     }

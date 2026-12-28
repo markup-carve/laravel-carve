@@ -388,14 +388,14 @@ final class HeadingOutline implements ViewTransform
     {
         $raw = [];
         if ($node instanceof RawBlock || $node instanceof RawInline) {
-            $opened = (int)preg_match_all('~<h[1-6][\s>]|\srole="heading"~', $node->value);
+            $value = (string)preg_replace('~<!--.*?-->~s', '', $node->value);
+            $this->openRaw = $this->openRaw || preg_match_all('~<h[1-6][\s>]~i', $value) !== preg_match_all('~</h[1-6]\s*>~i', $value)
+                || str_contains($value, 'role="heading"') && !str_contains($value, '</div>');
             foreach ($this->rendered($node->value) as $places) {
-                $opened -= count($places);
                 foreach ($places as $place) {
                     $raw[$this->rawKey($place)] = ($raw[$this->rawKey($place)] ?? 0) + 1;
                 }
             }
-            $this->openRaw = $this->openRaw || $opened > 0;
 
             return $raw;
         }
