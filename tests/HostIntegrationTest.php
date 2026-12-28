@@ -10,12 +10,21 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Str;
+use MarkupCarve\Carve\Ast\Enum\BlockExtensionForm;
+use MarkupCarve\Carve\Ast\Node;
+use MarkupCarve\Carve\Ast\Node\BlockExtension;
+use MarkupCarve\Carve\Ast\Node\Div;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Carve as Engine;
 use MarkupCarve\Carve\CarveRenderError;
 use MarkupCarve\Carve\Export\ExportTarget;
+use MarkupCarve\Carve\Extension\Claim;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
+use MarkupCarve\Carve\Extension\Matcher;
 use MarkupCarve\Carve\Extension\Name;
+use MarkupCarve\Carve\Extension\Output\OutputNode;
+use MarkupCarve\Carve\Extension\RenderHost;
+use MarkupCarve\Carve\Extension\Tabs;
 use MarkupCarve\LaravelCarve\Casts\AsCarve;
 use MarkupCarve\LaravelCarve\Casts\AsCarveDocument;
 use MarkupCarve\LaravelCarve\Facades\Carve;
@@ -321,6 +330,12 @@ class HostIntegrationTest extends TestCase
         $notes = "\n\n[^a]: alpha[^c]\n\n[^b]: beta\n\n[^c]: gamma";
         $part = static fn (array $request): array => ['id' => $request['path'] ?? 'part.crv', 'text' => "Text[^x]\n\n= Part[^a]\n\n[^a]: own\n\n[^x]: other"];
         $details = ['extensions' => (new ExtensionFactory())->create('details')];
+        $tabs = ['extensions' => (new ExtensionFactory())->create('tabs')];
+        $plainTabs = ['extensions' => array_map(
+            static fn (ExtensionDefinition $definition): ExtensionDefinition => $definition->withoutRenderers(),
+            array_values(Tabs::bundle()->definitions()),
+        )];
+        $tabbed = "Text[^b]\n\n:::: tabs\n::: tab \"A\"\n= One[^a]\n:::\n::: tab \"B\"\n= Two\n:::\n::::\n\n= After[^c]";
 
         return [
             'no ids' => ["Text[^b]\n\n= One[^a]\n\n> = Two^[own] and[^b]\n\n== Three[^c]" . $notes, $off, ['One', 'Two and', 'Three']],
@@ -330,9 +345,56 @@ class HostIntegrationTest extends TestCase
             'missing include' => ["Text[^b]\n\n= One[^a]\n\n{{ missing.crv }}" . $notes, $off, ['One']],
             'title with a note' => ["::: note \"T[^b]\"\n= One[^a]\n:::" . $notes, $off, ['One']],
             'note in an extension' => ["::: details \"More\"\nText[^b]\n:::\n\n= One[^a]" . $notes, $off + $details, ['One']],
+            'heading in details' => ["Text[^b]\n\n::: details \"More\"\n= Inside[^a]\n:::\n\n= After[^c]" . $notes, $off + $details, ['Inside', 'After']],
+            'headings in tabs' => [$tabbed . $notes, $off + $tabs, ['One', 'Two', 'After']],
+            'headings in static tabs' => [$tabbed . $notes, $off + $tabs + ['mode' => 'static'], ['One', 'Two', 'After']],
+            'headings in tabs without a renderer' => [$tabbed . $notes, $off + $plainTabs, ['One', 'Two', 'After']],
+            'tabs in details' => ["::::: details \"More\"\n= In[^b]\n\n{$tabbed}\n:::::\n\n= In[^a]" . $notes, $off + [
+                'extensions' => [...$details['extensions'], ...$tabs['extensions']],
+            ], ['In', 'One', 'Two', 'After', 'In']],
+            'section numbers in details' => ["= One\n\n::: details \"More\"\n= Two[^a]\n:::\n\n= Three" . $notes, $off + [
+                'extensions' => [...$details['extensions'], ...(new ExtensionFactory())->create('heading_numbers')],
+            ], ['One', 'Two', 'Three']],
             'section numbers' => ["> = Nested\n\n= Top[^a]" . $notes, $off + ['extensions' => (new ExtensionFactory())->create('heading_numbers')], ['Nested', 'Top']],
             'profile without headings' => ['= One' . $notes, $off + ['profile' => 'comment'], []],
         ];
+    }
+
+    /**
+     * @param string $source
+     * @param array<string, mixed> $options
+     * @param list<string> $texts
+     */
+    #[DataProvider('unnamedHeadings')]
+    public function testTocListsEachHeadingWithAnIdOnce(string $source, array $options, array $texts): void
+    {
+        $result = (new CarveConverter(['headingIds' => 'keep-case'] + $options))->render($source);
+        self::assertSame($texts, array_column($result->toc(), 'text'));
+        $ids = array_column($result->toc(), 'id');
+        self::assertSame(array_unique($ids), $ids);
+        foreach ($result->toc() as $entry) {
+            self::assertStringContainsString('>' . $entry['html'] . '</h' . $entry['level'] . '>', $result->html);
+            self::assertSame(1, substr_count($result->html, ' id="' . $entry['id'] . '"'));
+        }
+    }
+
+    public function testTocListsTheFallbackOfAnExtension(): void
+    {
+        $extension = new ExtensionDefinition(
+            'test.box',
+            '1',
+            matcher: new Matcher(BlockExtensionForm::Div, 'box'),
+            transform: static function (Claim $claim): ?BlockExtension {
+                $div = $claim->typedNode();
+
+                return $div instanceof Div ? new BlockExtension([], 'test.box', $div->children, '1') : null;
+            },
+            renderer: static fn (Node $node, RenderHost $host): OutputNode => $host->blocks($node instanceof BlockExtension ? $node->fallback : []),
+        );
+        foreach (['keep-case', 'off'] as $ids) {
+            $result = (new CarveConverter(['headingIds' => $ids, 'extensions' => [$extension]]))->render("::: box\n= In\n:::\n\n= After");
+            self::assertSame(['In', 'After'], array_column($result->toc(), 'text'));
+        }
     }
 
     public function testAHeadingInANoteDoesNotShiftTheOthers(): void

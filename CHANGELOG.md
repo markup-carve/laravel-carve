@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixes
+
+- List a heading inside a `details`, `tabs` or other extension container once in `toc()`, with the footnote numbers of the page also when heading ids are off (#100).
+
 ## 0.2.4 - 2026-12-19
 
 ### Improvements

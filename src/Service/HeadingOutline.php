@@ -24,6 +24,7 @@ use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ViewTransform;
+use MarkupCarve\Carve\Option\HeadingIds;
 use MarkupCarve\Carve\Options;
 
 /**
@@ -70,21 +71,17 @@ final class HeadingOutline implements ViewTransform
         if ($this->view === null) {
             return [];
         }
-        $headings = [];
+        $headings = $this->headingsIn($this->view, new NodeWalker($this->view));
         $targets = [];
         $total = [];
-        foreach ((new NodeWalker($this->view))->filter(Heading::class) as $heading) {
-            if ($heading instanceof Heading) {
-                $headings[] = $heading;
-                $id = $this->id($heading);
-                $targets[$id] ??= $this->text($heading, []);
-                $pageId = $this->pageId($heading);
-                $total[$pageId] = ($total[$pageId] ?? 0) + 1;
-            }
+        foreach ($headings as $heading) {
+            $targets[$this->id($heading)] ??= $this->text($heading, []);
+            $pageId = $this->pageId($heading);
+            $total[$pageId] = ($total[$pageId] ?? 0) + 1;
         }
         unset($targets['']);
         $rendered = $this->rendered($html);
-        $unnamed = $this->unnamed($this->view, $headings, $html);
+        $unnamed = $this->unnamed($this->view, $headings, $targets, $html);
         $definitions = null;
         $next = [];
         $outline = [];
@@ -98,11 +95,11 @@ final class HeadingOutline implements ViewTransform
                 $inner = $unnamed[spl_object_id($heading)];
             } elseif ($id !== '' && count($found) === $total[$id]) {
                 $position = $next[$id] = ($next[$id] ?? -1) + 1;
-                $inner = $found[$position];
+                $inner = $found[$position]['html'];
             } else {
                 $definitions ??= $this->definitions($this->view);
                 $page = Carve::render($this->view->withChildren([$heading, ...$definitions]), $this->single);
-                $inner = $this->rendered($page)[$id][0] ?? null;
+                $inner = $this->rendered($page)[$id][0]['html'] ?? null;
             }
             if ($inner === null) {
                 continue;
@@ -120,45 +117,48 @@ final class HeadingOutline implements ViewTransform
 
     /**
      * The inner HTML of the headings without an id, by object id. They stand on the page in document order, before the notes;
-     * without the same number of headings there, none is certain.
+     * without the same number of headings there, none is certain. The renderer of an extension can write headings of its own
+     * or leave some out, so beside one a heading is certain only if the page has its level and text as often as the view.
      *
      * @param \MarkupCarve\Carve\Ast\Node\Document $view
      * @param list<\MarkupCarve\Carve\Ast\Node\Heading> $headings
+     * @param array<string, string> $targets
      * @param string $html
      *
      * @return array<int, string>
      */
-    private function unnamed(Document $view, array $headings, string $html): array
+    private function unnamed(Document $view, array $headings, array $targets, string $html): array
     {
         $unnamed = [];
         foreach ($headings as $heading) {
             if ($this->pageId($heading) === '') {
-                $unnamed[spl_object_id($heading)] = true;
+                $unnamed[spl_object_id($heading)] = $heading;
             }
         }
         if ($unnamed === []) {
             return [];
         }
         $walker = new NodeWalker($view);
+        $extended = false;
         foreach ($walker->all() as $node) {
-            if (!$node instanceof Footnote && !$node instanceof BlockExtension) {
-                continue;
-            }
-            foreach ($this->headingsIn($node, $walker) as $heading) {
-                if ($node instanceof BlockExtension && $this->pageId($heading) === '') {
-                    // The view holds the content of an extension more than once, and a renderer can write its own headings.
-                    return [];
+            if ($node instanceof BlockExtension) {
+                $extended = $extended || $this->headingsIn($node, $walker) !== [];
+            } elseif ($node instanceof Footnote) {
+                foreach ($this->headingsIn($node, $walker) as $heading) {
+                    unset($unnamed[spl_object_id($heading)]);
                 }
-                unset($unnamed[spl_object_id($heading)]);
             }
         }
         $notes = strrpos($html, '<section role="doc-endnotes"');
         $found = $this->rendered($notes === false ? $html : substr($html, 0, $notes))[''] ?? [];
 
-        if (count($found) !== count($unnamed)) {
+        if ($extended) {
+            $unnamed = $this->sameText($unnamed, $targets, $found);
+        } elseif (count($found) === count($unnamed)) {
+            $unnamed = array_combine(array_keys($unnamed), array_column($found, 'html'));
+        } else {
             return [];
         }
-        $unnamed = array_combine(array_keys($unnamed), $found);
         foreach ($this->single->rawHtml ? $headings : [] as $heading) {
             foreach ((new NodeWalker($heading))->all() as $node) {
                 if ($node instanceof RawInline) {
@@ -172,10 +172,68 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
+     * @param array<int, \MarkupCarve\Carve\Ast\Node\Heading> $headings
+     * @param array<string, string> $targets
+     * @param list<array{level: int, html: string}> $found
+     *
+     * @return array<int, string>
+     */
+    private function sameText(array $headings, array $targets, array $found): array
+    {
+        $onPage = [];
+        foreach ($found as ['level' => $level, 'html' => $html]) {
+            // The page adds note references and section numbers to the text.
+            $text = (string)preg_replace('~<a [^>]*role="doc-noteref"[^>]*>.*?</a>|<span class="section-number">.*?</span>~s', '', $html);
+            $onPage[$this->textKey($level, $this->decoded(strip_tags($text)))][] = $html;
+        }
+        $inView = [];
+        foreach ($headings as $key => $heading) {
+            $inView[$this->textKey($heading->level, $this->text($heading, $targets))][] = $key;
+        }
+        $same = [];
+        foreach ($inView as $text => $keys) {
+            if (count($onPage[$text] ?? []) === count($keys)) {
+                $same += array_combine($keys, $onPage[$text]);
+            }
+        }
+
+        return $same;
+    }
+
+    private function textKey(int $level, string $text): string
+    {
+        return $level . ' ' . trim((string)preg_replace('~\s+~', ' ', $text));
+    }
+
+    /**
+     * The headings below a node in document order. An extension node holds its content in its slots and once more in its
+     * fallback, and the page shows one of the two, so each heading counts once.
+     *
      * @return list<\MarkupCarve\Carve\Ast\Node\Heading>
      */
     private function headingsIn(Node $node, NodeWalker $walker): array
     {
+        if ($node instanceof BlockExtension && $node->fallback !== []) {
+            $fallback = $this->headingsIn(new Document($node->fallback), $walker);
+            $headings = $this->headingsIn($node->withFallback([]), $walker);
+            if ($this->single->headingIds !== HeadingIds::Off) {
+                // Only the content the page shows has its ids.
+                $named = fn (Heading $heading): bool => $this->pageId($heading) !== '';
+                $headings = array_values(array_filter($headings, $named));
+                $fallback = array_values(array_filter($fallback, $named));
+            }
+            $ids = [];
+            foreach ($headings as $heading) {
+                $ids[$this->pageId($heading)] = true;
+            }
+            foreach ($fallback as $heading) {
+                if (!isset($ids[$this->pageId($heading)])) {
+                    $headings[] = $heading;
+                }
+            }
+
+            return $headings;
+        }
         $headings = [];
         foreach ($walker->children($node) as $child) {
             if ($child instanceof Heading) {
@@ -214,7 +272,7 @@ final class HeadingOutline implements ViewTransform
      * The inner HTML of the page's headings by id, each list in page order. The lookahead keeps an unclosed raw heading from
      * hiding the next one.
      *
-     * @return array<string, list<string>>
+     * @return array<string, list<array{level: int, html: string}>>
      */
     private function rendered(string $html): array
     {
@@ -233,7 +291,8 @@ final class HeadingOutline implements ViewTransform
             $seen[$start] = true;
             $match = array_column($groups, 0);
             $id = preg_match('~\sid="([^"]*)"~', $match[3] . $match[5] . $match[1], $found) === 1 ? $this->decoded($found[1]) : '';
-            $rendered[$id][] = $match[6];
+            $level = $match[2] !== '' ? $match[2][1] : (preg_match('~\saria-level="(\d+)"~', $match[5], $found) === 1 ? $found[1] : 0);
+            $rendered[$id][] = ['level' => (int)$level, 'html' => $match[6]];
         }
 
         return $rendered;
