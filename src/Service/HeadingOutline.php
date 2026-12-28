@@ -353,12 +353,41 @@ final class HeadingOutline implements ViewTransform
             if (count($places) < count($keys) || count($places) > count($keys) && !$repeats) {
                 continue;
             }
+            if ($renders && count($places) === count($keys) && !$this->isOwn($view, $headings, $keys, $written, $places)) {
+                continue;
+            }
             foreach ($places as $position => $place) {
                 $same[$keys[$position % count($keys)]][] = $place;
             }
         }
 
         return $same;
+    }
+
+    /**
+     * Whether places with a class that the view does not have hold the headings and not titles of a renderer.
+     *
+     * @param \MarkupCarve\Carve\Ast\Node\Document $view
+     * @param array<int, \MarkupCarve\Carve\Ast\Node\Heading> $headings
+     * @param list<int> $keys
+     * @param array<int, string> $written The classes in the view.
+     * @param list<PageHeading> $places
+     */
+    private function isOwn(Document $view, array $headings, array $keys, array $written, array $places): bool
+    {
+        $notes = 'role="doc-noteref"';
+        foreach ($places as $position => ['class' => $class, 'html' => $html]) {
+            $key = $keys[$position];
+            if ($class === '' || $class === $written[$key]) {
+                continue;
+            }
+            $own = $this->alone($view, $headings[$key])['html'] ?? '';
+            if ($this->bare($own) !== $this->bare($html) || substr_count($own, $notes) !== substr_count($html, $notes)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -397,7 +426,7 @@ final class HeadingOutline implements ViewTransform
         if ($node instanceof RawBlock || $node instanceof RawInline) {
             $value = (string)preg_replace('~<!--.*?-->~s', '', $node->value);
             $this->openRaw = $this->openRaw || preg_match_all('~<h[1-6][\s>]~i', $value) !== preg_match_all('~</h[1-6]\s*>~i', $value)
-                || str_contains($value, 'role="heading"') && !str_contains($value, '</div>');
+                || preg_match('~<div\s[^>]*role="heading"~', $value) === 1 && !str_contains($value, '</div>');
             foreach ($this->rendered($node->value) as $places) {
                 foreach ($places as $place) {
                     $raw[$this->rawKey($place)] = ($raw[$this->rawKey($place)] ?? 0) + 1;

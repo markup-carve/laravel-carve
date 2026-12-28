@@ -502,6 +502,18 @@ class HostIntegrationTest extends TestCase
             ['mode' => 'static', 'extensions' => [...$factory->create(['type' => 'code_group', 'label_class' => 'x']), ...$title]],
             '<strong>A</strong>',
         ];
+        $label = $factory->create(['type' => 'code_group', 'label_class' => 'x']);
+        $id = $factory->create(['type' => 'default_attributes', 'defaults' => ['heading' => ['id' => 'zz']]]);
+        $cases[] = [
+            "::: code-group\n```php [A]\nx\n```\n:::\n\n=== A[^a]\n\n[^a]: note",
+            ['mode' => 'static', 'extensions' => [...$label, ...$title]],
+            'A<a id="fnref1" href="#fn1" role="doc-noteref"><sup>1</sup></a>',
+        ];
+        $cases[] = [
+            "::: code-group\n```php [A]\nx\n```\n\n```js [B]\ny\n```\n:::\n\n=== *A*",
+            ['mode' => 'static', 'extensions' => [...$label, ...$id]],
+            '<strong>A</strong>',
+        ];
         foreach ($cases as [$source, $options, $html]) {
             $toc = (new CarveConverter($options + ['headingIds' => 'off']))->render($source)->toc();
             self::assertSame([$html], array_column($toc, 'html'));
