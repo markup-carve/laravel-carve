@@ -480,6 +480,24 @@ class HostIntegrationTest extends TestCase
             $toc = (new CarveConverter($options + ['headingIds' => 'off']))->render($source)->toc();
             self::assertSame(['<img src="x.png" alt="Logo">'], array_column($toc, 'html'));
         }
+        $class = (new ExtensionFactory())->create(['type' => 'default_attributes', 'defaults' => ['heading' => ['class' => 'd']]]);
+        $cases = [
+            ["::: spoiler \"A\"\nx\n:::\n\n=== [A][nope]", $spoiler, '[A][nope]'],
+            ["```=html\n<h1>A</h1>\n```\n\n= *A*", ['rawHtml' => true, 'extensions' => $class], '<strong>A</strong>'],
+        ];
+        foreach ($cases as [$source, $options, $html]) {
+            $toc = (new CarveConverter($options + ['headingIds' => 'off']))->render($source)->toc();
+            self::assertSame([$html], array_column($toc, 'html'));
+        }
+    }
+
+    public function testTocListsAHeadingWithAnInlineExtensionOnce(): void
+    {
+        $factory = new ExtensionFactory();
+        $extensions = [...$factory->create('details'), ...$factory->create('color_swatch')];
+        $toc = (new CarveConverter(['headingIds' => 'off', 'extensions' => $extensions]))
+            ->render("::: details\n= A :color[#fff]\n:::")->toc();
+        self::assertCount(1, $toc);
     }
 
     public function testTocDoesNotCountARawHeadingAsACopy(): void

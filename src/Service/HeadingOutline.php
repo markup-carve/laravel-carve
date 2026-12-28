@@ -46,7 +46,7 @@ use MarkupCarve\Carve\Options;
  * references are the same in both. A heading without an id is found by its position. One the page does not show for certain
  * is rendered on its own.
  *
- * @phpstan-type PageHeading array{level: int, html: string, class: string, at: int}
+ * @phpstan-type PageHeading array{level: int, html: string, id: string, class: string, at: int}
  *
  * @internal
  */
@@ -58,7 +58,7 @@ final class HeadingOutline implements ViewTransform
     private const ATTRIBUTE = '\s[^\s"=>]+(?:="[^"]*")?';
 
     /**
-     * The nodes whose text on the page is their text in the view.
+     * The nodes whose text on the page is their text in the view, for a link or cross-reference with a target.
      *
      * @var list<class-string<\MarkupCarve\Carve\Ast\Node>>
      */
@@ -72,7 +72,7 @@ final class HeadingOutline implements ViewTransform
      *
      * @var list<string>
      */
-    private const TITLES = ['tabs-label', 'spoiler-title'];
+    private const TITLES = ['tabs-label', 'spoiler-title', 'code-group-label'];
 
     private ?Document $view = null;
 
@@ -96,7 +96,7 @@ final class HeadingOutline implements ViewTransform
     private ?array $definitions = null;
 
     /**
-     * How often raw HTML of the document writes a heading, by level and inner HTML.
+     * How often raw HTML of the document writes a heading, by `rawKey()`.
      *
      * @var array<string, int>|null
      */
@@ -285,13 +285,18 @@ final class HeadingOutline implements ViewTransform
      */
     private function sameText(Document $view, array $headings, array $targets, array $found, bool $alone = true): array
     {
+        $written = array_map(static fn (Heading $heading): string => implode(' ', $heading->attrs->classes ?? []), $headings);
+        $titles = array_diff(self::TITLES, $written);
         $onPage = [];
-        foreach ($found as $place) {
+        foreach ($this->withoutRaw($view, $found) as $place) {
+            if (in_array($place['class'], $titles, true)) {
+                continue;
+            }
             $onPage[$this->pageKey($place['level'], $place['html'])][] = $place;
         }
         $inView = [];
         foreach ($headings as $key => $heading) {
-            $text = $this->isPlain($heading) ? $this->textKey($heading->level, $this->text($heading, $targets)) : null;
+            $text = $this->isPlain($heading, $targets) ? $this->textKey($heading->level, $this->text($heading, $targets)) : null;
             if ($text === null || !isset($onPage[$text])) {
                 if (!$alone) {
                     continue;
@@ -305,14 +310,10 @@ final class HeadingOutline implements ViewTransform
             $places = $onPage[$text] ?? [];
             $repeats = array_intersect_key(array_flip($keys), $this->inExtension) !== [];
             if (count($places) > count($keys)) {
-                // A renderer writes its own titles with a class.
-                $classes = array_map(fn (int $key): string => implode(' ', $headings[$key]->attrs->classes ?? []), $keys);
-                $places = array_values(array_filter(
-                    $places,
-                    static fn (array $place): bool => in_array($place['class'], $classes, true)
-                        || $repeats && !in_array($place['class'], self::TITLES, true),
-                ));
-                $places = $this->withoutRaw($view, $places, count($keys));
+                // Another renderer can write its own titles with a class.
+                $classes = array_map(static fn (int $key): string => $written[$key], $keys);
+                $alike = array_filter($places, static fn (array $place): bool => in_array($place['class'], $classes, true));
+                $places = count($alike) >= count($keys) ? array_values($alike) : $places;
             }
             if (count($places) < count($keys) || count($places) > count($keys) && !$repeats) {
                 continue;
@@ -326,40 +327,72 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
-     * The places without the headings that raw HTML of the document writes, but not fewer than `$least`.
+     * The places without the headings that raw HTML of the document writes.
      *
      * @param \MarkupCarve\Carve\Ast\Node\Document $view
      * @param list<PageHeading> $places
-     * @param int $least
      *
      * @return list<PageHeading>
      */
-    private function withoutRaw(Document $view, array $places, int $least): array
+    private function withoutRaw(Document $view, array $places): array
     {
-        if ($this->raw === null) {
-            $this->raw = [];
-            foreach ($this->single->rawHtml ? (new NodeWalker($view))->all() : [] as $node) {
-                foreach ($node instanceof RawBlock ? $this->rendered($node->value) : [] as $headings) {
-                    foreach ($headings as ['level' => $level, 'html' => $html]) {
-                        $this->raw[$level . $html] = ($this->raw[$level . $html] ?? 0) + 1;
-                    }
-                }
-            }
-        }
+        $this->raw ??= $this->single->rawHtml ? $this->rawIn($view, new NodeWalker($view)) : [];
         $kept = [];
         $raw = $this->raw;
-        $spare = count($places) - $least;
         foreach ($places as $place) {
-            $key = $place['level'] . $place['html'];
-            if ($spare > 0 && ($raw[$key] ?? 0) > 0) {
+            $key = $this->rawKey($place);
+            if (($raw[$key] ?? 0) > 0) {
                 $raw[$key]--;
-                $spare--;
             } else {
                 $kept[] = $place;
             }
         }
 
         return $kept;
+    }
+
+    /**
+     * How often raw HTML below a node writes a heading; an extension node holds each one twice.
+     *
+     * @return array<string, int>
+     */
+    private function rawIn(Node $node, NodeWalker $walker): array
+    {
+        $raw = [];
+        if ($node instanceof RawBlock || $node instanceof RawInline) {
+            foreach ($this->rendered($node->value) as $places) {
+                foreach ($places as $place) {
+                    $raw[$this->rawKey($place)] = ($raw[$this->rawKey($place)] ?? 0) + 1;
+                }
+            }
+
+            return $raw;
+        }
+        $fallback = [];
+        if ($node instanceof BlockExtension) {
+            $fallback = $this->rawIn(new Document($node->fallback), $walker);
+            $node = $node->withFallback([]);
+        }
+        foreach ($walker->children($node) as $child) {
+            foreach ($this->rawIn($child, $walker) as $key => $count) {
+                $raw[$key] = ($raw[$key] ?? 0) + $count;
+            }
+        }
+        foreach ($fallback as $key => $count) {
+            $raw[$key] = max($raw[$key] ?? 0, $count);
+        }
+
+        return $raw;
+    }
+
+    /**
+     * @param array{level: int, html: string, id: string, class: string, at: int} $place
+     *
+     * @return string
+     */
+    private function rawKey(array $place): string
+    {
+        return $place['level'] . ' ' . $place['id'] . "\0" . $place['html'];
     }
 
     /**
@@ -372,10 +405,17 @@ final class HeadingOutline implements ViewTransform
         return $this->textKey($level, $this->decoded(strip_tags($text, '<img>')));
     }
 
-    private function isPlain(Heading $heading): bool
+    /**
+     * Whether the text of the heading in the view is its text on the page.
+     *
+     * @param \MarkupCarve\Carve\Ast\Node\Heading $heading
+     * @param array<string, string> $targets
+     */
+    private function isPlain(Heading $heading, array $targets): bool
     {
         foreach ((new NodeWalker($heading))->all() as $node) {
-            if (!in_array($node::class, self::PLAIN, true)) {
+            $unresolved = $node instanceof Link && $node->href === null || $node instanceof Xref && !isset($targets[$node->key]);
+            if ($unresolved || !in_array($node::class, self::PLAIN, true)) {
                 return false;
             }
         }
@@ -431,6 +471,10 @@ final class HeadingOutline implements ViewTransform
                 } else {
                     $extra[] = $heading;
                 }
+            }
+            if ($this->single->headingIds === HeadingIds::Off && count($fallback) === count($headings)) {
+                // The text of an extension node in a heading can differ between the two.
+                [$left, $extra] = [[], []];
             }
             $levels = static fn (array $list): int => array_sum(array_map(static fn (Heading $heading): int => $heading->level, $list));
             if (array_sum($left) === 0 && ($extra !== [] || $levels($fallback) > $levels($headings))) {
@@ -514,7 +558,7 @@ final class HeadingOutline implements ViewTransform
             $id = preg_match('~\sid="([^"]*)"~', $match[3] . $match[5] . $match[1], $found) === 1 ? $this->decoded($found[1]) : '';
             $level = $match[2] !== '' ? $match[2][1] : (preg_match('~\saria-level="(\d+)"~', $match[5], $found) === 1 ? $found[1] : 0);
             $class = preg_match('~\sclass="([^"]*)"~', $match[3] . $match[5], $found) === 1 ? $this->decoded($found[1]) : '';
-            $rendered[$id][] = ['level' => (int)$level, 'html' => $match[6], 'class' => $class, 'at' => $start];
+            $rendered[$id][] = ['level' => (int)$level, 'html' => $match[6], 'id' => $id, 'class' => $class, 'at' => $start];
         }
 
         return $rendered;
