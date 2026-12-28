@@ -20,6 +20,7 @@ use MarkupCarve\Carve\Ast\Value\NodeSlots;
 use MarkupCarve\Carve\Carve as Engine;
 use MarkupCarve\Carve\CarveRenderError;
 use MarkupCarve\Carve\Export\ExportTarget;
+use MarkupCarve\Carve\Extension\Bundle;
 use MarkupCarve\Carve\Extension\Claim;
 use MarkupCarve\Carve\Extension\Details;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
@@ -542,6 +543,40 @@ class HostIntegrationTest extends TestCase
         $toc = (new CarveConverter(['headingIds' => 'off', 'extensions' => $extensions]))
             ->render("::: details\n= A :color[#fff]\n:::")->toc();
         self::assertCount(1, $toc);
+    }
+
+    public function testTocListsAHeadingWithAnEmptyIdInAnExtension(): void
+    {
+        $toc = (new CarveConverter(['extensions' => (new ExtensionFactory())->create('details')]))->render("::: details \"More\"\n{id=\"\"}\n= A\n\n= B\n:::")->toc();
+        self::assertSame([['A', ''], ['B', 'B']], array_map(static fn (array $entry): array => [$entry['text'], $entry['id']], $toc));
+    }
+
+    public function testTocDoesNotNumberAHeadingThatThePageDoesNotNumber(): void
+    {
+        $source = "T[^b]\n\n= A\n\n::: details \"More\"\n== B[^a]\n:::\n\n[^a]: x\n\n[^b]: y";
+        $factory = new ExtensionFactory();
+        $extensions = [...$factory->create('details'), ...$factory->create('heading_numbers')];
+        foreach (['static', 'interactive'] as $mode) {
+            $result = (new CarveConverter(['headingIds' => 'off', 'mode' => $mode, 'extensions' => $extensions]))->render($source);
+            $html = array_column($result->toc(), 'html');
+            self::assertSame(['<span class="section-number">1</span> A', 'B<a id="fnref2" href="#fn2" role="doc-noteref"><sup>2</sup></a>'], $html);
+            self::assertStringContainsString('<h2>' . $html[1] . '</h2>', $result->html);
+        }
+    }
+
+    public function testTocTakesTheFallbackOfAHeadingWhenThePageShowsIt(): void
+    {
+        $factory = new ExtensionFactory();
+        $extensions = [];
+        foreach ([...$factory->create('details'), ...$factory->create('color_swatch')] as $bundle) {
+            foreach ($bundle instanceof Bundle ? $bundle->definitions() : [$bundle] as $definition) {
+                self::assertInstanceOf(ExtensionDefinition::class, $definition);
+                $extensions[] = $definition->withoutRenderers();
+            }
+        }
+        $result = (new CarveConverter(['headingIds' => 'off', 'mode' => 'static', 'extensions' => $extensions]))->render("::: details\n= A :color[#fff]\n:::");
+        self::assertCount(1, $result->toc());
+        self::assertStringContainsString('<h1>' . $result->toc()[0]['html'] . '</h1>', $result->html);
     }
 
     public function testTocDoesNotCountARawHeadingAsACopy(): void

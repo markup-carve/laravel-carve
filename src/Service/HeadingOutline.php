@@ -8,6 +8,7 @@ use MarkupCarve\Carve\Ast\BlockContent;
 use MarkupCarve\Carve\Ast\Node;
 use MarkupCarve\Carve\Ast\Node\AbbreviationDef;
 use MarkupCarve\Carve\Ast\Node\BlockExtension;
+use MarkupCarve\Carve\Ast\Node\BlockQuote;
 use MarkupCarve\Carve\Ast\Node\CitationDefinition;
 use MarkupCarve\Carve\Ast\Node\Code;
 use MarkupCarve\Carve\Ast\Node\Document;
@@ -85,6 +86,13 @@ final class HeadingOutline implements ViewTransform
     private array $inExtension = [];
 
     /**
+     * The copy in the fallback of an extension node for a heading in its slots, by object id, when heading ids are off.
+     *
+     * @var array<int, \MarkupCarve\Carve\Ast\Node\Heading>
+     */
+    private array $copies = [];
+
+    /**
      * The headings rendered on their own, by object id.
      *
      * @var array<int, PageHeading|null>
@@ -135,6 +143,7 @@ final class HeadingOutline implements ViewTransform
         if ($this->view === null) {
             return [];
         }
+        $this->copies = [];
         [$this->inExtension, $this->alone, $this->definitions, $this->raw, $this->openRaw] = [[], [], null, null, false];
         $headings = $this->headingsIn($this->view, new NodeWalker($this->view));
         $targets = [];
@@ -151,6 +160,7 @@ final class HeadingOutline implements ViewTransform
         foreach ($named as $id => $group) {
             $places += $this->named($this->view, $group, $targets, $rendered[$id] ?? []);
         }
+        $written = array_fill_keys(array_column($rendered[''] ?? [], 'html'), true);
         $entries = [];
         $at = 0;
         $repeated = false;
@@ -162,6 +172,14 @@ final class HeadingOutline implements ViewTransform
             $shown = $places[spl_object_id($heading)] ?? [];
             if ($shown === []) {
                 $own = $this->alone($this->view, $heading);
+                $copy = $this->copies[spl_object_id($heading)] ?? null;
+                if ($copy !== null && !isset($written[$own['html'] ?? ''])) {
+                    // Without a renderer the page shows the fallback, where an extension node in the heading can differ.
+                    $other = $this->alone($this->view, $copy);
+                    if (isset($written[$other['html'] ?? ''])) {
+                        [$heading, $own] = [$copy, $other];
+                    }
+                }
                 $shown = $own === null ? [] : [['at' => $at] + $own];
             }
             $repeated = $repeated || count($shown) > 1;
@@ -191,7 +209,9 @@ final class HeadingOutline implements ViewTransform
         $key = spl_object_id($heading);
         if (!array_key_exists($key, $this->alone)) {
             $this->definitions ??= $this->definitions($view);
-            $page = Carve::render($view->withChildren([$heading, ...$this->definitions]), $this->single);
+            // An extension such as `heading_numbers` treats only a heading outside of other blocks as one of a section.
+            $block = isset($this->inExtension[$key]) ? new BlockQuote([$heading]) : $heading;
+            $page = Carve::render($view->withChildren([$block, ...$this->definitions]), $this->single);
             $this->alone[$key] = $this->rendered($page)[$this->pageId($heading)][0] ?? null;
         }
 
@@ -558,7 +578,7 @@ final class HeadingOutline implements ViewTransform
             $headings = $this->headingsBelow($node->withFallback([]), $walker);
             if ($this->single->headingIds !== HeadingIds::Off) {
                 // Only the content the page shows has its ids.
-                $named = fn (Heading $heading): bool => $this->pageId($heading) !== '';
+                $named = static fn (Heading $heading): bool => ($heading->attrs->id ?? $heading->generatedId) !== null;
                 $headings = array_values(array_filter($headings, $named));
                 $fallback = array_values(array_filter($fallback, $named));
             }
@@ -579,6 +599,10 @@ final class HeadingOutline implements ViewTransform
             if ($this->single->headingIds === HeadingIds::Off && count($fallback) === count($headings)) {
                 // The text of an extension node in a heading can differ between the two.
                 [$left, $extra] = [[], []];
+                foreach ($headings as $position => $heading) {
+                    $this->copies[spl_object_id($heading)] ??= $fallback[$position];
+                    $this->inExtension[spl_object_id($fallback[$position])] = true;
+                }
             }
             $levels = static fn (array $list): int => array_sum(array_map(static fn (Heading $heading): int => $heading->level, $list));
             if (array_sum($left) === 0 && ($extra !== [] || $levels($fallback) > $levels($headings))) {
