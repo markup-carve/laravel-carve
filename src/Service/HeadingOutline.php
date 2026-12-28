@@ -33,6 +33,8 @@ use MarkupCarve\Carve\Options;
  * references are the same in both. A heading without an id is found by its position. One the page does not show for certain
  * is rendered on its own.
  *
+ * @phpstan-type PageHeading array{level: int, html: string, class: string, at: int}
+ *
  * @internal
  */
 final class HeadingOutline implements ViewTransform
@@ -43,6 +45,25 @@ final class HeadingOutline implements ViewTransform
     private const ATTRIBUTE = '\s[^\s"=>]+(?:="[^"]*")?';
 
     private ?Document $view = null;
+
+    /**
+     * The headings inside an extension node, by object id.
+     *
+     * @var array<int, true>
+     */
+    private array $inExtension = [];
+
+    /**
+     * The inner HTML of the headings rendered on their own, by object id.
+     *
+     * @var array<int, string|null>
+     */
+    private array $alone = [];
+
+    /**
+     * @var list<\MarkupCarve\Carve\Ast\BlockContent>|null
+     */
+    private ?array $definitions = null;
 
     /**
      * @param \MarkupCarve\Carve\Options $single The options that render one heading of the view on its own.
@@ -71,58 +92,93 @@ final class HeadingOutline implements ViewTransform
         if ($this->view === null) {
             return [];
         }
+        [$this->inExtension, $this->alone, $this->definitions] = [[], [], null];
         $headings = $this->headingsIn($this->view, new NodeWalker($this->view));
         $targets = [];
-        $total = [];
+        $named = [];
         foreach ($headings as $heading) {
             $targets[$this->id($heading)] ??= $this->text($heading, []);
-            $pageId = $this->pageId($heading);
-            $total[$pageId] = ($total[$pageId] ?? 0) + 1;
+            if ($this->pageId($heading) !== '') {
+                $named[$this->pageId($heading)][spl_object_id($heading)] = $heading;
+            }
         }
         unset($targets['']);
         $rendered = $this->rendered($html);
-        $unnamed = $this->unnamed($this->view, $headings, $targets, $html);
-        $definitions = null;
-        $next = [];
-        $outline = [];
+        $places = $this->unnamed($this->view, $headings, $targets, $html);
+        foreach ($named as $id => $group) {
+            $places += $this->named($group, $targets, $rendered[$id] ?? []);
+        }
+        $entries = [];
+        $at = 0;
+        $repeated = false;
         foreach ($headings as $heading) {
             $id = $this->pageId($heading);
-            $found = $rendered[$id] ?? [];
-            if ($id !== '' && $found === []) {
+            if ($id !== '' && !isset($rendered[$id])) {
                 continue;
             }
-            $times = 1;
-            if (isset($unnamed[spl_object_id($heading)])) {
-                $inner = $unnamed[spl_object_id($heading)];
-            } elseif ($id !== '' && count($found) === $total[$id]) {
-                $position = $next[$id] = ($next[$id] ?? -1) + 1;
-                $inner = $found[$position]['html'];
-            } elseif ($id !== '' && $total[$id] === 1 && !$this->single->rawHtml && count(array_unique(array_column($found, 'html'))) === 1) {
-                // The renderer of an extension wrote the heading more than once.
-                $inner = $found[0]['html'];
-                $times = count($found);
-            } else {
-                $definitions ??= $this->definitions($this->view);
-                $page = Carve::render($this->view->withChildren([$heading, ...$definitions]), $this->single);
-                $inner = $this->rendered($page)[$id][0]['html'] ?? null;
+            $shown = $places[spl_object_id($heading)] ?? [];
+            if ($shown === []) {
+                $inner = $this->alone($this->view, $heading);
+                $shown = $inner === null ? [] : [['html' => $inner, 'at' => $at]];
             }
-            if ($inner === null) {
-                continue;
+            $repeated = $repeated || count($shown) > 1;
+            foreach ($shown as ['html' => $inner, 'at' => $at]) {
+                $entries[] = [
+                    $at, [
+                        'level' => $heading->level,
+                        'text' => trim($this->text($heading, $targets)),
+                        'html' => $inner,
+                        'id' => $id,
+                    ],
+                ];
             }
-            $entry = [
-                'level' => $heading->level,
-                'text' => trim($this->text($heading, $targets)),
-                'html' => $inner,
-                'id' => $id,
-            ];
-            array_push($outline, ...array_fill(0, $times, $entry));
+        }
+        if ($repeated) {
+            usort($entries, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
         }
 
-        return $outline;
+        return array_column($entries, 1);
+    }
+
+    private function alone(Document $view, Heading $heading): ?string
+    {
+        $key = spl_object_id($heading);
+        if (!array_key_exists($key, $this->alone)) {
+            $this->definitions ??= $this->definitions($view);
+            $page = Carve::render($view->withChildren([$heading, ...$this->definitions]), $this->single);
+            $this->alone[$key] = $this->rendered($page)[$this->pageId($heading)][0]['html'] ?? null;
+        }
+
+        return $this->alone[$key];
     }
 
     /**
-     * The inner HTML of the headings without an id, by object id. They stand on the page in document order, before the notes;
+     * The places on the page of the headings that share an id, by object id. The renderer of an extension can write a heading
+     * more than once.
+     *
+     * @param array<int, \MarkupCarve\Carve\Ast\Node\Heading> $headings
+     * @param array<string, string> $targets
+     * @param list<PageHeading> $found
+     *
+     * @return array<int, list<PageHeading>>
+     */
+    private function named(array $headings, array $targets, array $found): array
+    {
+        if (count($found) === count($headings)) {
+            return array_combine(array_keys($headings), array_map(static fn (array $place): array => [$place], $found));
+        }
+        if (count($found) < count($headings) || array_intersect_key($headings, $this->inExtension) === []) {
+            return [];
+        }
+        if (count($headings) === 1 && !$this->single->rawHtml) {
+            return [array_key_first($headings) => $found];
+        }
+
+        return $this->sameText($headings, $targets, $found);
+    }
+
+    /**
+     * The places on the page of the headings without an id, by object id. They stand on the page in document order, before the notes;
      * with another number of headings there, or with one inside an extension, whose renderer can add or leave out headings, a
      * heading is certain only if the page has its level and text as often as the view.
      *
@@ -131,7 +187,7 @@ final class HeadingOutline implements ViewTransform
      * @param array<string, string> $targets
      * @param string $html
      *
-     * @return array<int, string>
+     * @return array<int, list<PageHeading>>
      */
     private function unnamed(Document $view, array $headings, array $targets, string $html): array
     {
@@ -145,14 +201,8 @@ final class HeadingOutline implements ViewTransform
             return [];
         }
         $walker = new NodeWalker($view);
-        $extended = false;
         foreach ($walker->all() as $node) {
-            if ($node instanceof BlockExtension) {
-                $extended = $extended || array_filter(
-                    $this->headingsIn($node, $walker),
-                    fn (Heading $heading): bool => $this->pageId($heading) === '',
-                ) !== [];
-            } elseif ($node instanceof Footnote) {
+            if ($node instanceof Footnote) {
                 foreach ($this->headingsIn($node, $walker) as $heading) {
                     unset($unnamed[spl_object_id($heading)]);
                 }
@@ -161,48 +211,80 @@ final class HeadingOutline implements ViewTransform
         $notes = strrpos($html, '<section role="doc-endnotes"');
         $found = $this->rendered($notes === false ? $html : substr($html, 0, $notes))[''] ?? [];
 
-        $unnamed = !$extended && count($found) === count($unnamed)
-            ? array_combine(array_keys($unnamed), array_column($found, 'html'))
-            : $this->sameText($unnamed, $targets, $found);
+        if (count($found) === count($unnamed) && array_intersect_key($unnamed, $this->inExtension) === []) {
+            $places = array_combine(array_keys($unnamed), array_map(static fn (array $place): array => [$place], $found));
+        } else {
+            $places = $this->sameText($unnamed, $targets, $found);
+            $left = array_diff_key($unnamed, $places);
+            if ($left !== []) {
+                // Math, images and the like have another text on the page than in the view.
+                $texts = [];
+                foreach ($left as $key => $heading) {
+                    $texts[$key] = $this->pageKey($heading->level, $this->alone($view, $heading) ?? '');
+                }
+                $places += $this->sameText($left, $targets, $found, $texts);
+            }
+        }
         foreach ($this->single->rawHtml ? $headings : [] as $heading) {
             foreach ((new NodeWalker($heading))->all() as $node) {
                 if ($node instanceof RawInline) {
                     // Raw HTML can end the heading early on the page.
-                    unset($unnamed[spl_object_id($heading)]);
+                    unset($places[spl_object_id($heading)]);
                 }
             }
         }
 
-        return $unnamed;
+        return $places;
     }
 
     /**
+     * The places of the headings whose level and text the page has as often, or more often for one inside an extension.
+     *
      * @param array<int, \MarkupCarve\Carve\Ast\Node\Heading> $headings
      * @param array<string, string> $targets
-     * @param list<array{level: int, html: string}> $found
+     * @param list<PageHeading> $found
+     * @param array<int, string> $texts The keys of the headings on the page, where they are known.
      *
-     * @return array<int, string>
+     * @return array<int, list<PageHeading>>
      */
-    private function sameText(array $headings, array $targets, array $found): array
+    private function sameText(array $headings, array $targets, array $found, array $texts = []): array
     {
         $onPage = [];
-        foreach ($found as ['level' => $level, 'html' => $html]) {
-            // The page adds note references and section numbers to the text.
-            $text = (string)preg_replace('~<a [^>]*role="doc-noteref"[^>]*>.*?</a>|<span class="section-number">.*?</span>~s', '', $html);
-            $onPage[$this->textKey($level, $this->decoded(strip_tags($text)))][] = $html;
+        foreach ($found as $place) {
+            $onPage[$this->pageKey($place['level'], $place['html'])][] = $place;
         }
         $inView = [];
         foreach ($headings as $key => $heading) {
-            $inView[$this->textKey($heading->level, $this->text($heading, $targets))][] = $key;
+            $inView[$texts[$key] ?? $this->textKey($heading->level, $this->text($heading, $targets))][] = $key;
         }
         $same = [];
         foreach ($inView as $text => $keys) {
-            if (count($onPage[$text] ?? []) === count($keys)) {
-                $same += array_combine($keys, $onPage[$text]);
+            $places = $onPage[$text] ?? [];
+            if (count($places) > count($keys)) {
+                // A renderer writes its own titles with a class.
+                $classes = array_map(fn (int $key): string => implode(' ', $headings[$key]->attrs->classes ?? []), $keys);
+                $places = array_values(array_filter($places, static fn (array $place): bool => in_array($place['class'], $classes, true)));
+            }
+            $more = count($places) > count($keys);
+            if (count($places) < count($keys) || $more && array_intersect_key(array_flip($keys), $this->inExtension) === []) {
+                continue;
+            }
+            foreach ($places as $position => $place) {
+                $same[$keys[$position % count($keys)]][] = $place;
             }
         }
 
         return $same;
+    }
+
+    /**
+     * The key of a heading on the page, without the note references and section numbers the page adds.
+     */
+    private function pageKey(int $level, string $html): string
+    {
+        $text = (string)preg_replace('~<a [^>]*role="doc-noteref"[^>]*>.*?</a>|<span class="section-number">.*?</span>~s', '', $html);
+
+        return $this->textKey($level, $this->decoded(strip_tags($text)));
     }
 
     private function textKey(int $level, string $text): string
@@ -253,10 +335,15 @@ final class HeadingOutline implements ViewTransform
             }
             if ($extra !== [] && array_sum($left) === 0) {
                 // The slots hold a part of the fallback, which has all of it in document order.
-                return $fallback;
+                $headings = $fallback;
+                $extra = [];
+            }
+            array_push($headings, ...$extra);
+            foreach ($headings as $heading) {
+                $this->inExtension[spl_object_id($heading)] = true;
             }
 
-            return [...$headings, ...$extra];
+            return $headings;
         }
         $headings = [];
         foreach ($walker->children($node) as $child) {
@@ -296,7 +383,7 @@ final class HeadingOutline implements ViewTransform
      * The inner HTML of the page's headings by id, each list in page order. The lookahead keeps an unclosed raw heading from
      * hiding the next one.
      *
-     * @return array<string, list<array{level: int, html: string}>>
+     * @return array<string, list<PageHeading>>
      */
     private function rendered(string $html): array
     {
@@ -316,7 +403,8 @@ final class HeadingOutline implements ViewTransform
             $match = array_column($groups, 0);
             $id = preg_match('~\sid="([^"]*)"~', $match[3] . $match[5] . $match[1], $found) === 1 ? $this->decoded($found[1]) : '';
             $level = $match[2] !== '' ? $match[2][1] : (preg_match('~\saria-level="(\d+)"~', $match[5], $found) === 1 ? $found[1] : 0);
-            $rendered[$id][] = ['level' => (int)$level, 'html' => $match[6]];
+            $class = preg_match('~\sclass="([^"]*)"~', $match[3] . $match[5], $found) === 1 ? $this->decoded($found[1]) : '';
+            $rendered[$id][] = ['level' => (int)$level, 'html' => $match[6], 'class' => $class, 'at' => $start];
         }
 
         return $rendered;

@@ -360,6 +360,8 @@ class HostIntegrationTest extends TestCase
                     'extensions' => [...$details['extensions'], ...$tabs['extensions']],
                 ], ['In', 'One', 'Two', 'After', 'In'],
             ],
+            'heading like a tab title' => [":::: tabs\n::: tab \"A\"\n=== A[^b]\n:::\n::::\n\n= B[^a]" . $notes, $off + $tabs + ['mode' => 'static'], ['A', 'B']],
+            'math and image in details' => ["Text[^b]\n\n::: details \"More\"\n= $`x`[^a]\n\n= ![alt](x.png) pic[^c]\n:::" . $notes, $off + $details, ['x', 'alt pic']],
             'section numbers in details' => [
                 "= One\n\n::: details \"More\"\n= Two[^a]\n:::\n\n= Three" . $notes, $off + [
                     'extensions' => [...$details['extensions'], ...(new ExtensionFactory())->create('heading_numbers')],
@@ -453,12 +455,15 @@ class HostIntegrationTest extends TestCase
             },
             renderer: static fn (Node $node, RenderHost $host): OutputNode => $host->blocks([...$body($node), ...$body($node)]),
         );
-        $result = (new CarveConverter(['extensions' => [$extension]]))
-            ->render("Text[^b]\n\n::: twice\n{#x}\n= One[^a]\n:::\n\n[^a]: alpha\n\n[^b]: beta");
-        $html = array_column($result->toc(), 'html');
-        self::assertCount(2, $html);
-        self::assertSame($html[0], $html[1]);
-        self::assertStringContainsString('<sup>2</sup>', $html[0]);
+        $sources = ["{#x}\n= A[^a]\n\n= B", "= A[^a]\n\n= B", "{#x}\n= A[^a]\n\n{#x}\n= B"];
+        foreach ($sources as $source) {
+            foreach ([[], ['headingIds' => 'off'], ['rawHtml' => true]] as $options) {
+                $result = (new CarveConverter($options + ['extensions' => [$extension]]))
+                    ->render("Text[^b]\n\n::: twice\n{$source}\n:::\n\n[^a]: alpha\n\n[^b]: beta");
+                self::assertSame(['A', 'B', 'A', 'B'], array_column($result->toc(), 'text'));
+                self::assertSame(2, substr_count(implode('', array_column($result->toc(), 'html')), '<sup>2</sup>'));
+            }
+        }
     }
 
     public function testTocKeepsTheOrderOfHeadingsWithAndWithoutAnOwnId(): void
