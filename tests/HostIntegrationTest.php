@@ -457,12 +457,51 @@ class HostIntegrationTest extends TestCase
         );
         $sources = ["{#x}\n= A[^a]\n\n= B", "= A[^a]\n\n= B", "{#x}\n= A[^a]\n\n{#x}\n= B"];
         foreach ($sources as $source) {
-            foreach ([[], ['headingIds' => 'off'], ['rawHtml' => true]] as $options) {
+            $class = (new ExtensionFactory())->create(['type' => 'default_attributes', 'defaults' => ['heading' => ['class' => 'd']]]);
+            foreach ([[], ['headingIds' => 'off'], ['rawHtml' => true], ['headingIds' => 'off', 'extensions' => [$extension, ...$class]]] as $options) {
                 $result = (new CarveConverter($options + ['extensions' => [$extension]]))
                     ->render("Text[^b]\n\n::: twice\n{$source}\n:::\n\n[^a]: alpha\n\n[^b]: beta");
                 self::assertSame(['A', 'B', 'A', 'B'], array_column($result->toc(), 'text'));
                 self::assertSame(2, substr_count(implode('', array_column($result->toc(), 'html')), '<sup>2</sup>'));
             }
+        }
+    }
+
+    public function testTocTakesTheHtmlOfAHeadingAndNotOfATitleWithItsText(): void
+    {
+        $spoiler = ['extensions' => (new ExtensionFactory())->create('spoiler'), 'mode' => 'static'];
+        $cases = [
+            ["::: spoiler \"Logo\"\n=== ![Logo](x.png)\n:::", $spoiler],
+            ["```=html\n<h1>Logo</h1>\n```\n\n= ![Logo](x.png)", ['rawHtml' => true]],
+        ];
+        foreach ($cases as [$source, $options]) {
+            $toc = (new CarveConverter($options + ['headingIds' => 'off']))->render($source)->toc();
+            self::assertSame(['<img src="x.png" alt="Logo">'], array_column($toc, 'html'));
+        }
+    }
+
+    public function testTocDoesNotMixUpHeadingsThatARendererReorders(): void
+    {
+        $extension = new ExtensionDefinition(
+            'test.reverse',
+            '1',
+            ['body'],
+            matcher: new Matcher(BlockExtensionForm::Div, 'reverse'),
+            transform: static function (Claim $claim): ?BlockExtension {
+                $div = $claim->typedNode();
+                $body = $div instanceof Div ? $div->children : [];
+                $body = array_values(array_filter($body, static fn (object $child): bool => $child instanceof Node));
+
+                return $div instanceof Div ? new BlockExtension([], 'test.reverse', [], '1', slots: new NodeSlots(['body' => $body])) : null;
+            },
+            renderer: static fn (Node $node, RenderHost $host): OutputNode => $host->blocks(array_reverse(array_values(array_filter(
+                $node instanceof BlockExtension ? $node->slots->items['body'] ?? [] : [],
+                static fn (Node $child): bool => $child instanceof BlockContent,
+            )))),
+        );
+        foreach (["= A\n\n== B", "{#i}\n= A\n\n{#i}\n== B"] as $source) {
+            $toc = (new CarveConverter(['headingIds' => 'off', 'extensions' => [$extension]]))->render("::: reverse\n{$source}\n:::")->toc();
+            self::assertSame(['A' => 'A', 'B' => 'B'], array_column($toc, 'html', 'text'));
         }
     }
 

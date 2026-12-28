@@ -9,16 +9,28 @@ use MarkupCarve\Carve\Ast\Node;
 use MarkupCarve\Carve\Ast\Node\AbbreviationDef;
 use MarkupCarve\Carve\Ast\Node\BlockExtension;
 use MarkupCarve\Carve\Ast\Node\CitationDefinition;
+use MarkupCarve\Carve\Ast\Node\Code;
 use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Ast\Node\Emphasis;
 use MarkupCarve\Carve\Ast\Node\Footnote;
+use MarkupCarve\Carve\Ast\Node\FootnoteRef;
 use MarkupCarve\Carve\Ast\Node\Heading;
+use MarkupCarve\Carve\Ast\Node\Highlight;
 use MarkupCarve\Carve\Ast\Node\InlineExtension;
 use MarkupCarve\Carve\Ast\Node\InlineFootnote;
+use MarkupCarve\Carve\Ast\Node\Link;
 use MarkupCarve\Carve\Ast\Node\LinkReferenceDefinition;
+use MarkupCarve\Carve\Ast\Node\NonBreakingSpace;
 use MarkupCarve\Carve\Ast\Node\RawInline;
 use MarkupCarve\Carve\Ast\Node\Ruby;
 use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
 use MarkupCarve\Carve\Ast\Node\SnippetDefinition;
+use MarkupCarve\Carve\Ast\Node\SoftBreak;
+use MarkupCarve\Carve\Ast\Node\Span;
+use MarkupCarve\Carve\Ast\Node\Strike;
+use MarkupCarve\Carve\Ast\Node\Strong;
+use MarkupCarve\Carve\Ast\Node\Text;
+use MarkupCarve\Carve\Ast\Node\Underline;
 use MarkupCarve\Carve\Ast\Node\Xref;
 use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Carve;
@@ -43,6 +55,23 @@ final class HeadingOutline implements ViewTransform
      * @var string
      */
     private const ATTRIBUTE = '\s[^\s"=>]+(?:="[^"]*")?';
+
+    /**
+     * The nodes whose text on the page is their text in the view.
+     *
+     * @var list<class-string<\MarkupCarve\Carve\Ast\Node>>
+     */
+    private const PLAIN = [
+        Heading::class, Text::class, SmartPunctuation::class, SoftBreak::class, NonBreakingSpace::class, Emphasis::class, Strong::class,
+        Code::class, Span::class, Highlight::class, Underline::class, Strike::class, Link::class, Xref::class, FootnoteRef::class,
+    ];
+
+    /**
+     * The classes of the titles that the renderers of the engine write as a heading.
+     *
+     * @var list<string>
+     */
+    private const TITLES = ['tabs-label', 'spoiler-title'];
 
     private ?Document $view = null;
 
@@ -106,7 +135,7 @@ final class HeadingOutline implements ViewTransform
         $rendered = $this->rendered($html);
         $places = $this->unnamed($this->view, $headings, $targets, $html);
         foreach ($named as $id => $group) {
-            $places += $this->named($group, $targets, $rendered[$id] ?? []);
+            $places += $this->named($this->view, $group, $targets, $rendered[$id] ?? []);
         }
         $entries = [];
         $at = 0;
@@ -156,25 +185,27 @@ final class HeadingOutline implements ViewTransform
      * The places on the page of the headings that share an id, by object id. The renderer of an extension can write a heading
      * more than once.
      *
+     * @param \MarkupCarve\Carve\Ast\Node\Document $view
      * @param array<int, \MarkupCarve\Carve\Ast\Node\Heading> $headings
      * @param array<string, string> $targets
      * @param list<PageHeading> $found
      *
      * @return array<int, list<PageHeading>>
      */
-    private function named(array $headings, array $targets, array $found): array
+    private function named(Document $view, array $headings, array $targets, array $found): array
     {
-        if (count($found) === count($headings)) {
+        $extended = array_intersect_key($headings, $this->inExtension) !== [];
+        if (count($found) === count($headings) && (count($headings) === 1 || !$extended)) {
             return array_combine(array_keys($headings), array_map(static fn (array $place): array => [$place], $found));
         }
-        if (count($found) < count($headings) || array_intersect_key($headings, $this->inExtension) === []) {
+        if (!$extended) {
             return [];
         }
-        if (count($headings) === 1 && !$this->single->rawHtml) {
+        if (count($headings) === 1 && $found !== [] && !$this->single->rawHtml) {
             return [array_key_first($headings) => $found];
         }
 
-        return $this->sameText($headings, $targets, $found);
+        return $this->sameText($view, $headings, $targets, $found);
     }
 
     /**
@@ -214,16 +245,7 @@ final class HeadingOutline implements ViewTransform
         if (count($found) === count($unnamed) && array_intersect_key($unnamed, $this->inExtension) === []) {
             $places = array_combine(array_keys($unnamed), array_map(static fn (array $place): array => [$place], $found));
         } else {
-            $places = $this->sameText($unnamed, $targets, $found);
-            $left = array_diff_key($unnamed, $places);
-            if ($left !== []) {
-                // Math, images and the like have another text on the page than in the view.
-                $texts = [];
-                foreach ($left as $key => $heading) {
-                    $texts[$key] = $this->pageKey($heading->level, $this->alone($view, $heading) ?? '');
-                }
-                $places += $this->sameText($left, $targets, $found, $texts);
-            }
+            $places = $this->sameText($view, $unnamed, $targets, $found);
         }
         foreach ($this->single->rawHtml ? $headings : [] as $heading) {
             foreach ((new NodeWalker($heading))->all() as $node) {
@@ -240,14 +262,14 @@ final class HeadingOutline implements ViewTransform
     /**
      * The places of the headings whose level and text the page has as often, or more often for one inside an extension.
      *
+     * @param \MarkupCarve\Carve\Ast\Node\Document $view
      * @param array<int, \MarkupCarve\Carve\Ast\Node\Heading> $headings
      * @param array<string, string> $targets
      * @param list<PageHeading> $found
-     * @param array<int, string> $texts The keys of the headings on the page, where they are known.
      *
      * @return array<int, list<PageHeading>>
      */
-    private function sameText(array $headings, array $targets, array $found, array $texts = []): array
+    private function sameText(Document $view, array $headings, array $targets, array $found): array
     {
         $onPage = [];
         foreach ($found as $place) {
@@ -255,15 +277,21 @@ final class HeadingOutline implements ViewTransform
         }
         $inView = [];
         foreach ($headings as $key => $heading) {
-            $inView[$texts[$key] ?? $this->textKey($heading->level, $this->text($heading, $targets))][] = $key;
+            $text = $this->isPlain($heading) ? $this->textKey($heading->level, $this->text($heading, $targets)) : null;
+            if ($text === null || !isset($onPage[$text])) {
+                $text = $this->pageKey($heading->level, $this->alone($view, $heading) ?? '');
+            }
+            $inView[$text][] = $key;
         }
         $same = [];
         foreach ($inView as $text => $keys) {
             $places = $onPage[$text] ?? [];
             if (count($places) > count($keys)) {
-                // A renderer writes its own titles with a class.
+                // A renderer writes its own titles with a class, and a later transform can change the class of a heading.
                 $classes = array_map(fn (int $key): string => implode(' ', $headings[$key]->attrs->classes ?? []), $keys);
-                $places = array_values(array_filter($places, static fn (array $place): bool => in_array($place['class'], $classes, true)));
+                $alike = array_filter($places, static fn (array $place): bool => in_array($place['class'], $classes, true));
+                $other = array_filter($places, static fn (array $place): bool => !in_array($place['class'], self::TITLES, true));
+                $places = array_values(count($alike) >= count($keys) ? $alike : $other);
             }
             $more = count($places) > count($keys);
             if (count($places) < count($keys) || $more && array_intersect_key(array_flip($keys), $this->inExtension) === []) {
@@ -284,11 +312,25 @@ final class HeadingOutline implements ViewTransform
     {
         $text = (string)preg_replace('~<a [^>]*role="doc-noteref"[^>]*>.*?</a>|<span class="section-number">.*?</span>~s', '', $html);
 
-        return $this->textKey($level, $this->decoded(strip_tags($text)));
+        return $this->textKey($level, $this->decoded(strip_tags($text, '<img>')));
+    }
+
+    private function isPlain(Heading $heading): bool
+    {
+        foreach ((new NodeWalker($heading))->all() as $node) {
+            if (!in_array($node::class, self::PLAIN, true)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function textKey(int $level, string $text): string
     {
+        // The fallback of an extension keeps the source of a note reference where the renderer writes the slots.
+        $text = (string)preg_replace('~\[\^[^\[\]]*\]~', '', $text);
+
         return $level . ' ' . trim((string)preg_replace('~\s+~', ' ', $text));
     }
 
@@ -310,9 +352,9 @@ final class HeadingOutline implements ViewTransform
      */
     private function headingsIn(Node $node, NodeWalker $walker): array
     {
-        if ($node instanceof BlockExtension && $node->fallback !== []) {
+        if ($node instanceof BlockExtension) {
             $fallback = $this->headingsIn(new Document($node->fallback), $walker);
-            $headings = $this->headingsIn($node->withFallback([]), $walker);
+            $headings = $this->headingsBelow($node->withFallback([]), $walker);
             if ($this->single->headingIds !== HeadingIds::Off) {
                 // Only the content the page shows has its ids.
                 $named = fn (Heading $heading): bool => $this->pageId($heading) !== '';
@@ -345,6 +387,15 @@ final class HeadingOutline implements ViewTransform
 
             return $headings;
         }
+
+        return $this->headingsBelow($node, $walker);
+    }
+
+    /**
+     * @return list<\MarkupCarve\Carve\Ast\Node\Heading>
+     */
+    private function headingsBelow(Node $node, NodeWalker $walker): array
+    {
         $headings = [];
         foreach ($walker->children($node) as $child) {
             if ($child instanceof Heading) {
