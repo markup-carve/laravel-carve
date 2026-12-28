@@ -117,8 +117,8 @@ final class HeadingOutline implements ViewTransform
 
     /**
      * The inner HTML of the headings without an id, by object id. They stand on the page in document order, before the notes;
-     * without the same number of headings there, none is certain. The renderer of an extension can write headings of its own
-     * or leave some out, so beside one a heading is certain only if the page has its level and text as often as the view.
+     * with another number of headings there, or with one inside an extension, whose renderer can add or leave out headings, a
+     * heading is certain only if the page has its level and text as often as the view.
      *
      * @param \MarkupCarve\Carve\Ast\Node\Document $view
      * @param list<\MarkupCarve\Carve\Ast\Node\Heading> $headings
@@ -142,7 +142,10 @@ final class HeadingOutline implements ViewTransform
         $extended = false;
         foreach ($walker->all() as $node) {
             if ($node instanceof BlockExtension) {
-                $extended = $extended || $this->headingsIn($node, $walker) !== [];
+                $extended = $extended || array_filter(
+                    $this->headingsIn($node, $walker),
+                    fn (Heading $heading): bool => $this->pageId($heading) === '',
+                ) !== [];
             } elseif ($node instanceof Footnote) {
                 foreach ($this->headingsIn($node, $walker) as $heading) {
                     unset($unnamed[spl_object_id($heading)]);
@@ -152,13 +155,9 @@ final class HeadingOutline implements ViewTransform
         $notes = strrpos($html, '<section role="doc-endnotes"');
         $found = $this->rendered($notes === false ? $html : substr($html, 0, $notes))[''] ?? [];
 
-        if ($extended) {
-            $unnamed = $this->sameText($unnamed, $targets, $found);
-        } elseif (count($found) === count($unnamed)) {
-            $unnamed = array_combine(array_keys($unnamed), array_column($found, 'html'));
-        } else {
-            return [];
-        }
+        $unnamed = !$extended && count($found) === count($unnamed)
+            ? array_combine(array_keys($unnamed), array_column($found, 'html'))
+            : $this->sameText($unnamed, $targets, $found);
         foreach ($this->single->rawHtml ? $headings : [] as $heading) {
             foreach ((new NodeWalker($heading))->all() as $node) {
                 if ($node instanceof RawInline) {

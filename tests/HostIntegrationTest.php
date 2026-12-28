@@ -331,10 +331,13 @@ class HostIntegrationTest extends TestCase
         $part = static fn (array $request): array => ['id' => $request['path'] ?? 'part.crv', 'text' => "Text[^x]\n\n= Part[^a]\n\n[^a]: own\n\n[^x]: other"];
         $details = ['extensions' => (new ExtensionFactory())->create('details')];
         $tabs = ['extensions' => (new ExtensionFactory())->create('tabs')];
-        $plainTabs = ['extensions' => array_map(
-            static fn (ExtensionDefinition $definition): ExtensionDefinition => $definition->withoutRenderers(),
-            array_values(Tabs::bundle()->definitions()),
-        )];
+        $plainTabs = [
+
+            'extensions' => array_map(
+                static fn (ExtensionDefinition $definition): ExtensionDefinition => $definition->withoutRenderers(),
+                array_values(Tabs::bundle()->definitions()),
+            ),
+        ];
         $tabbed = "Text[^b]\n\n:::: tabs\n::: tab \"A\"\n= One[^a]\n:::\n::: tab \"B\"\n= Two\n:::\n::::\n\n= After[^c]";
 
         return [
@@ -349,12 +352,16 @@ class HostIntegrationTest extends TestCase
             'headings in tabs' => [$tabbed . $notes, $off + $tabs, ['One', 'Two', 'After']],
             'headings in static tabs' => [$tabbed . $notes, $off + $tabs + ['mode' => 'static'], ['One', 'Two', 'After']],
             'headings in tabs without a renderer' => [$tabbed . $notes, $off + $plainTabs, ['One', 'Two', 'After']],
-            'tabs in details' => ["::::: details \"More\"\n= In[^b]\n\n{$tabbed}\n:::::\n\n= In[^a]" . $notes, $off + [
-                'extensions' => [...$details['extensions'], ...$tabs['extensions']],
-            ], ['In', 'One', 'Two', 'After', 'In']],
-            'section numbers in details' => ["= One\n\n::: details \"More\"\n= Two[^a]\n:::\n\n= Three" . $notes, $off + [
-                'extensions' => [...$details['extensions'], ...(new ExtensionFactory())->create('heading_numbers')],
-            ], ['One', 'Two', 'Three']],
+            'tabs in details' => [
+                "::::: details \"More\"\n= In[^b]\n\n{$tabbed}\n:::::\n\n= In[^a]" . $notes, $off + [
+                    'extensions' => [...$details['extensions'], ...$tabs['extensions']],
+                ], ['In', 'One', 'Two', 'After', 'In'],
+            ],
+            'section numbers in details' => [
+                "= One\n\n::: details \"More\"\n= Two[^a]\n:::\n\n= Three" . $notes, $off + [
+                    'extensions' => [...$details['extensions'], ...(new ExtensionFactory())->create('heading_numbers')],
+                ], ['One', 'Two', 'Three'],
+            ],
             'section numbers' => ["> = Nested\n\n= Top[^a]" . $notes, $off + ['extensions' => (new ExtensionFactory())->create('heading_numbers')], ['Nested', 'Top']],
             'profile without headings' => ['= One' . $notes, $off + ['profile' => 'comment'], []],
         ];
