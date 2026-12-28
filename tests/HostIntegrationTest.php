@@ -497,6 +497,16 @@ class HostIntegrationTest extends TestCase
         }
     }
 
+    public function testTocKeepsHeadingsWithTheSameTextApart(): void
+    {
+        $toc = (new CarveConverter(['headingIds' => 'off', 'rawHtml' => true]))
+            ->render("= Intro\n\n= *Intro*\n\n```=html\n<h1>Intro</h1>\n```")->toc();
+        self::assertSame(['Intro', '<strong>Intro</strong>'], array_column($toc, 'html'));
+        $toc = (new CarveConverter(['extensions' => (new ExtensionFactory())->create('details')]))
+            ->render("::: details\n{#i}\n= A\n\n{#i}\n= {+A+}\n:::")->toc();
+        self::assertSame(['A', '<ins>A</ins>'], array_column($toc, 'html'));
+    }
+
     public function testTocListsAHeadingWithAnInlineExtensionOnce(): void
     {
         $factory = new ExtensionFactory();
