@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Str;
+use MarkupCarve\Carve\Ast\BlockContent;
 use MarkupCarve\Carve\Ast\Enum\BlockExtensionForm;
 use MarkupCarve\Carve\Ast\Node;
 use MarkupCarve\Carve\Ast\Node\BlockExtension;
@@ -432,15 +433,23 @@ class HostIntegrationTest extends TestCase
 
     public function testTocListsAHeadingTheRendererWritesTwiceAsOftenAsThePage(): void
     {
-        $body = static fn (Node $node): array => $node instanceof BlockExtension ? $node->fallback : [];
+        $body = static fn (Node $node): array => $node instanceof BlockExtension
+            ? array_values(array_filter($node->slots->items['body'] ?? [], static fn (Node $child): bool => $child instanceof BlockContent))
+            : [];
         $extension = new ExtensionDefinition(
             'test.twice',
             '1',
+            ['body'],
             matcher: new Matcher(BlockExtensionForm::Div, 'twice'),
             transform: static function (Claim $claim): ?BlockExtension {
                 $div = $claim->typedNode();
 
-                return $div instanceof Div ? new BlockExtension([], 'test.twice', $div->children, '1') : null;
+                if (!$div instanceof Div) {
+                    return null;
+                }
+                $body = array_values(array_filter($div->children, static fn (object $child): bool => $child instanceof Node));
+
+                return new BlockExtension([], 'test.twice', $div->children, '1', slots: new NodeSlots(['body' => $body]));
             },
             renderer: static fn (Node $node, RenderHost $host): OutputNode => $host->blocks([...$body($node), ...$body($node)]),
         );
