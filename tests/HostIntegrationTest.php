@@ -16,6 +16,7 @@ use MarkupCarve\Carve\Ast\Node;
 use MarkupCarve\Carve\Ast\Node\BlockExtension;
 use MarkupCarve\Carve\Ast\Node\Div;
 use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Ast\Node\Heading;
 use MarkupCarve\Carve\Carve as Engine;
 use MarkupCarve\Carve\CarveRenderError;
 use MarkupCarve\Carve\Export\ExportTarget;
@@ -394,12 +395,41 @@ class HostIntegrationTest extends TestCase
             'other raw format' => ["Text[^b]\n\n```=latex\n<h1>Raw</h1>\n```\n\n= One[^c]\n\n[^b]: beta\n\n[^c]: gamma", [], ['One[2]']],
             'raw HTML off' => ["Text[^b]\n\n{$raw}= One[^c]\n\n[^b]: beta\n\n[^c]: gamma", ['rawHtml' => false], ['One[2]']],
             'placed notes' => ["= One[^a]\n\n::: footnotes\n:::\n\n= Two[^b]" . $notes, [], ['One[1]', 'Two[2]', 'In A[4]', 'In B']],
+            'placed notes with content' => ["::: footnotes\n= Inner\n:::\n\n= One[^a]\n\n[^a]: = Note", [], ['Inner', 'One[1]', 'Note']],
+            'profile that escapes raw HTML' => [
+                "Text[^b]\n\n```=html\n<h1>x</h1>\n```\n\n= One[^a]\n\n[^a]: alpha\n\n[^b]: beta", ['profile' => 'article'], ['One[2]'],
+            ],
+            'unclosed raw tags' => ["```=html\n" . str_repeat('<div ', 8000) . "\n```\n\n= One", ['headingIds' => 'keep-case'], ['One']],
             'notes of an included file' => [
                 "Text[^x]\n\n{{ part.crv }}\n\n= One[^a]\n\n[^a]: outer\n\n    = Outer\n\n[^x]: X\n\n    = In X",
                 ['includes' => ['resolver' => $part]],
                 ['Part[3]', 'In part', 'One[4]', 'Outer', 'In X'],
             ],
         ];
+    }
+
+    public function testTocKeepsTheFootnoteNumbersWhenAHostTransformChangesTheLevels(): void
+    {
+        $shift = new ExtensionDefinition('test.shift', '1', documentTransform: static fn (Document $view): Document => $view->withChildren(array_map(
+            static fn (BlockContent $node): BlockContent => $node instanceof Heading ? $node->withLevel($node->level + 1) : $node,
+            $view->children,
+        )));
+        $result = (new CarveConverter(['headingIds' => 'off', 'extensions' => [$shift]]))
+            ->render("Text[^b]\n\n= One[^a]\n\n= Two[^b]\n\n[^a]: alpha\n\n[^b]: beta");
+        self::assertCount(2, $result->toc());
+        foreach ($result->toc() as $entry) {
+            self::assertStringContainsString('<h2>' . $entry['html'] . '</h2>', $result->html);
+        }
+    }
+
+    public function testTocKeepsTheFootnoteNumbersBesideANoteThatThePageDoesNotWrite(): void
+    {
+        $part = static fn (array $request): array => ['id' => $request['path'] ?? 'part.crv', 'text' => "= Part {{ \$s }}\n\n[^e]: = Hidden"];
+        $result = (new CarveConverter(['headingIds' => 'off', 'includes' => ['resolver' => $part]]))
+            ->render("{\$s}: sn[^e]\n\nText[^b]\n\n{{ part.crv }}\n\n= Two[^a]\n\n[^a]: alpha\n\n[^b]: beta");
+        $entries = array_column($result->toc(), 'html', 'text');
+        self::assertStringContainsString('<sup>2</sup>', $entries['Two']);
+        self::assertStringContainsString('<h1>' . $entries['Two'] . '</h1>', $result->html);
     }
 
     public function testAHeadingInANoteDoesNotShiftTheOthers(): void

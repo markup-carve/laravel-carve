@@ -47,7 +47,7 @@ final class HeadingOutline implements ViewTransform
     /**
      * @var string
      */
-    private const ATTRIBUTE = '\s[^\s"=>]+(?:="[^"]*")?';
+    private const ATTRIBUTE = '\s[^\s"=<>]+(?:="[^"]*")?';
 
     /**
      * The headings the standard renderers write for a title in a static render, by the class of the section they open.
@@ -179,7 +179,7 @@ final class HeadingOutline implements ViewTransform
                 $position = $next[$id] = ($next[$id] ?? -1) + 1;
                 $inner = $found[$position];
             } else {
-                $placed ??= $this->placed($headings, $uncertain, $order, $html);
+                $placed ??= $this->placed($headings, $uncertain, $order, $html) ?: $this->counted($headings, $uncertain, $order, $html);
                 if (array_key_exists($at, $placed)) {
                     $inner = $placed[$at];
                 } else {
@@ -306,7 +306,8 @@ final class HeadingOutline implements ViewTransform
 
     /**
      * The inner HTML of the headings by their position in the list, null for one the page does not show. Every opening tag
-     * on the page has to belong to a heading or to raw HTML in the order of the view; otherwise no heading is certain.
+     * on the page has to belong to a heading or to raw HTML in the order of the view; otherwise no heading is certain. A
+     * profile can escape raw HTML, which then has no tags there.
      *
      * @param list<\MarkupCarve\Carve\Ast\Node\Heading> $headings
      * @param array<int, \MarkupCarve\Carve\Ast\Node\BlockExtension> $uncertain
@@ -343,10 +344,9 @@ final class HeadingOutline implements ViewTransform
                 }
                 $start = ($page[$next]['start'] ?? -1) - $raw[0]['start'];
                 $entry = rtrim($entry);
-                if ($start < 0 || substr_compare($html, $entry, $start, strlen($entry)) !== 0) {
-                    return [];
+                if ($start >= 0 && substr_compare($html, $entry, $start, strlen($entry)) === 0) {
+                    $next += count($raw);
                 }
-                $next += count($raw);
 
                 continue;
             }
@@ -374,6 +374,30 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
+     * The inner HTML of the headings without an id outside the notes, by their position in the list, when the page has as
+     * many before its notes. This holds as well when a transform of the host changes levels or a note is not written.
+     *
+     * @param list<\MarkupCarve\Carve\Ast\Node\Heading> $headings
+     * @param array<int, \MarkupCarve\Carve\Ast\Node\BlockExtension> $uncertain
+     * @param \MarkupCarve\LaravelCarve\Service\PageOrder $order
+     * @param string $html
+     *
+     * @return array<int, string>
+     */
+    private function counted(array $headings, array $uncertain, PageOrder $order, string $html): array
+    {
+        $unnamed = fn (int $at): bool => $this->pageId($headings[$at]) === '';
+        if (array_filter(array_keys($uncertain), $unnamed) !== []) {
+            return [];
+        }
+        $positions = array_values(array_filter($order->body(), $unnamed));
+        $notes = strrpos($html, '<section role="doc-endnotes"');
+        $found = $this->rendered($notes === false ? $html : substr($html, 0, $notes), $this->single->mode === RenderMode::Static)[''] ?? [];
+
+        return count($found) === count($positions) ? array_combine($positions, $found) : [];
+    }
+
+    /**
      * @return list<\MarkupCarve\Carve\Ast\BlockContent>
      */
     private function definitions(Document $view): array
@@ -398,13 +422,16 @@ final class HeadingOutline implements ViewTransform
     /**
      * The inner HTML of the page's headings by id, each list in page order.
      *
+     * @param string $html
+     * @param bool $skipLabels See `openings()`.
+     *
      * @return array<string, list<string>>
      */
-    private function rendered(string $html): array
+    private function rendered(string $html, bool $skipLabels = false): array
     {
         $rendered = [];
         $ends = [];
-        foreach ($this->openings($html) as ['tag' => $tag, 'id' => $id, 'end' => $start]) {
+        foreach ($this->openings($html, $skipLabels) as ['tag' => $tag, 'id' => $id, 'end' => $start]) {
             // Unclosed raw headings share the next closing tag, so it is searched once.
             if (($ends[$tag] ?? -1) !== false && ($ends[$tag] ?? -1) < $start) {
                 $ends[$tag] = strpos($html, "</{$tag}>", $start);

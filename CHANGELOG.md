@@ -5,7 +5,7 @@
 ### Fixes
 
 - List a heading inside a `details`, `spoiler` or `tabs` container once in `toc()`. With heading ids off, its entry and those after it now keep the footnote numbers of the page (#100).
-- Keep the footnote numbers of the page in `toc()` for a heading inside a footnote, beside raw HTML headings or with inline raw HTML when heading ids are off, and for one whose id raw HTML repeats. The entries are read from the page instead of each being rendered with all definitions. With heading ids off, a heading in a footnote that nothing references is no longer listed, as with ids on (#99).
+- Keep the footnote numbers of the page in `toc()` for a heading inside a footnote, beside raw HTML headings or with inline raw HTML when heading ids are off, and for one whose id raw HTML repeats. The entries are read from the page instead of each being rendered with all definitions. A heading is still rendered on its own beside raw HTML headings in a table caption or a container title, or when a host renderer writes its container. With heading ids off, a heading in a footnote that nothing references is no longer listed, as with ids on (#99).
 
 ## 0.2.4 - 2026-12-19
 

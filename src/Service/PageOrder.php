@@ -94,8 +94,6 @@ final class PageOrder
             $this->part = self::HIDDEN;
         } elseif ($node instanceof Document || $node instanceof IncludeNode) {
             $this->open($node);
-        } elseif ($node === $this->placing) {
-            $this->parts[$part][] = null;
         }
 
         return $part;
@@ -104,6 +102,10 @@ final class PageOrder
     public function leave(Node $node, string $part): void
     {
         $this->part = $part;
+        if ($node === $this->placing) {
+            // The notes follow the content of the directive.
+            $this->parts[$part][] = null;
+        }
         if ($node instanceof Document || $node instanceof IncludeNode) {
             array_pop($this->scopes);
         }
@@ -136,6 +138,14 @@ final class PageOrder
         }
 
         return $entries;
+    }
+
+    /**
+     * @return list<int> The positions of the headings outside the notes.
+     */
+    public function body(): array
+    {
+        return array_values(array_filter($this->parts[self::BODY], is_int(...)));
     }
 
     private function open(Document|IncludeNode $node): void
