@@ -16,6 +16,8 @@ use MarkupCarve\Carve\Ast\Node;
 use MarkupCarve\Carve\Ast\Node\BlockExtension;
 use MarkupCarve\Carve\Ast\Node\Div;
 use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Ast\Node\Heading;
+use MarkupCarve\Carve\Ast\Node\Paragraph;
 use MarkupCarve\Carve\Carve as Engine;
 use MarkupCarve\Carve\CarveRenderError;
 use MarkupCarve\Carve\Export\ExportTarget;
@@ -290,7 +292,7 @@ class HostIntegrationTest extends TestCase
                     'rawHtml' => true,
                 ], [
                     $entry('One', 'One', 'a'),
-                    $entry('Two One', 'Two <!-- <a href="#a">Raw</a> -->&lt;/#a&gt;', ''),
+                    $entry('Two One', 'Two <!-- <a href="#a">Raw</a> --><a href="#a">One</a>', ''),
                 ],
             ],
             'heading in a comment' => [
@@ -350,6 +352,146 @@ class HostIntegrationTest extends TestCase
             'section numbers' => ["> = Nested\n\n= Top[^a]" . $notes, $off + ['extensions' => (new ExtensionFactory())->create('heading_numbers')], ['Nested', 'Top']],
             'profile without headings' => ['= One' . $notes, $off + ['profile' => 'comment'], []],
         ];
+    }
+
+    /**
+     * @param string $source
+     * @param array<string, mixed> $options
+     * @param list<string> $entries
+     */
+    #[DataProvider('hiddenHeadings')]
+    public function testTocReadsAHeadingBesideRawHtmlOrInANoteFromThePage(string $source, array $options, array $entries): void
+    {
+        $renders = 0;
+        $count = new ExtensionDefinition('test.count', '1', documentTransform: static function (Document $view) use (&$renders): Document {
+            $renders++;
+
+            return $view;
+        });
+        $extensions = [$count, ...(new ExtensionFactory())->create('details'), ...(new ExtensionFactory())->create('tabs')];
+        $toc = (new CarveConverter($options + ['headingIds' => 'off', 'rawHtml' => true, 'extensions' => $extensions]))->render($source)->toc();
+        $html = preg_replace('~<a id="[^"]*" href="#[^"]*" role="doc-noteref"><sup>(\d+)</sup></a>~', '[$1]', array_column($toc, 'html'));
+        self::assertSame($entries, $html);
+        self::assertSame(1, $renders);
+    }
+
+    /**
+     * @return array<string, array{string, array<string, mixed>, list<string>}>
+     */
+    public static function hiddenHeadings(): array
+    {
+        $notes = "\n\n[^a]: alpha[^c]\n\n    = In A[^d]\n\n[^b]: beta\n\n    = In B\n\n[^c]: gamma\n\n[^d]: delta\n\n[^z]: unused\n\n    = Unused";
+        $raw = "```=html\n<section id=\"x\">\n<h1>Raw</h1>\n<!-- <h2> -->\n```\n\n";
+        $part = static fn (array $request): array => ['id' => $request['path'] ?? 'part.crv', 'text' => "Text[^x]\n\n= Part[^a]\n\n[^a]: own\n\n    = In part\n\n[^x]: other"];
+
+        return [
+            'headings in notes' => ["Text[^b]\n\n= One[^a]" . $notes, [], ['One[2]', 'In A[4]', 'In B']],
+            'raw headings' => ["Text[^b]\n\n{$raw}= One[^a]\n\n{$raw}== Two[^c]" . $notes, [], ['One[2]', 'Two[3]', 'In A[4]', 'In B']],
+            'raw element in a heading' => ["Text[^b]\n\n= One[^a] `<br>`{=html}" . $notes, [], ['One[2] <br>', 'In A[4]', 'In B']],
+            'raw heading in a note' => ["Text^[own `<h1>Raw</h1>`{=html}]\n\n= One[^a]\n\n[^a]: alpha", [], ['One[2]']],
+            'raw heading in an extension' => ["::: details \"More\"\nText[^b]\n\n{$raw}= In[^c]\n:::\n\n= One[^a]" . $notes, [], ['In[2]', 'One[3]', 'In A[4]', 'In B']],
+            'raw heading with the id' => [
+                "Text[^b]\n\n```=html\n<h1 id=\"One\">Raw</h1>\n```\n\n= One[^c]\n\n[^b]: beta\n\n[^c]: gamma", ['headingIds' => 'keep-case'], ['One[2]'],
+            ],
+            'other raw format' => ["Text[^b]\n\n```=latex\n<h1>Raw</h1>\n```\n\n= One[^c]\n\n[^b]: beta\n\n[^c]: gamma", [], ['One[2]']],
+            'raw HTML off' => ["Text[^b]\n\n{$raw}= One[^c]\n\n[^b]: beta\n\n[^c]: gamma", ['rawHtml' => false], ['One[2]']],
+            'placed notes' => ["= One[^a]\n\n::: footnotes\n:::\n\n= Two[^b]" . $notes, [], ['One[1]', 'Two[2]', 'In A[4]', 'In B']],
+            'placed notes with content' => ["::: footnotes\n= Inner\n:::\n\n= One[^a]\n\n[^a]: = Note", [], ['Inner', 'One[1]', 'Note']],
+            'profile that escapes raw HTML' => [
+                "Text[^b]\n\n```=html\n<h1>x</h1>\n```\n\n= One[^a]\n\n[^a]: alpha\n\n[^b]: beta", ['profile' => 'article'], ['One[2]'],
+            ],
+            'raw heading in a title' => ["Text[^b]\n\n::: note \"`<h1>Two</h1>`{=html}\"\n= One\n\n= Two[^a]\n:::" . $notes, [], ['One', 'Two[2]', 'In A[4]', 'In B']],
+            'unclosed raw heading in a title' => ["::: note \"T `<h1>`{=html}\"\n= One\n:::", [], ['One']],
+            'raw heading in the title of a directive' => ["Text[^b]\n\n::: bibliography \"T `<h2>R</h2>`{=html}\"\n= One[^a]\n:::" . $notes, [], ['One[2]', 'In A[4]', 'In B']],
+            'unclosed raw heading in the title of a directive' => ["Text[^b]\n\n::: bibliography \"T `<h1>`{=html}\"\n= One[^a]\n:::" . $notes, [], ['One[2]', 'In A[4]', 'In B']],
+            'raw heading in the title of the placed notes' => ["Text[^b]\n\n::: footnotes \"T `<h2>R</h2>`{=html}\"\n= One[^a]\n:::\n\n= Two" . $notes, [], ['One[2]', 'Two', 'In A[4]', 'In B']],
+            'raw heading in the title of a tab' => [
+                "Text[^b]\n\n:::: tabs\n::: tab \"A\"\n= One[^a]\n:::\n::: tab \"T `<h1>`{=html}\"\n= Two[^c]\n:::\n::::" . $notes, [], ['One[2]', 'Two[3]', 'In A[4]', 'In B'],
+            ],
+            'raw heading in the title of a tab in a static render' => [
+                "Text[^b]\n\n:::: tabs\n::: tab \"A\"\n= One[^a]\n:::\n::: tab \"T `<h2>R</h2>`{=html}\"\n= Two[^c]\n:::\n::::" . $notes, ['mode' => 'static'], ['One[2]', 'Two[3]', 'In A[4]', 'In B'],
+            ],
+            'punctuation and symbols' => [
+                "Text[^b]\n\n{$raw}= \"A\" & <B> -- it's C++... €[^a]" . $notes, [], ['“A” &amp; &lt;B&gt; – it’s C++… €[2]', 'In A[4]', 'In B'],
+            ],
+            'raw heading in a caption' => ["Text[^b]\n\n| `<h1>R</h1>`{=html} |\n^ `<h2>S</h2>`{=html}\n\n== Two[^a]" . $notes, [], ['Two[2]', 'In A[4]', 'In B']],
+            'unclosed raw tags' => ["```=html\n" . str_repeat('<div ', 8000) . "\n```\n\n= One", ['headingIds' => 'keep-case'], ['One']],
+            'notes of an included file' => [
+                "Text[^x]\n\n{{ part.crv }}\n\n= One[^a]\n\n[^a]: outer\n\n    = Outer\n\n[^x]: X\n\n    = In X",
+                ['includes' => ['resolver' => $part]],
+                ['Part[3]', 'In part', 'One[4]', 'Outer', 'In X'],
+            ],
+        ];
+    }
+
+    public function testTocKeepsTheFootnoteNumbersWhenAnExtensionChangesTheQuotes(): void
+    {
+        $toc = (new CarveConverter(['headingIds' => 'off', 'rawHtml' => true, 'extensions' => (new ExtensionFactory())->create(['type' => 'smart_quotes', 'locale' => 'de'])]))
+            ->render("Text[^b]\n\n```=html\n<h2>Raw</h2>\n```\n\n= \"A\"\n\n= Two[^a]\n\n[^a]: alpha\n\n[^b]: beta")->toc();
+        self::assertSame('„A“', $toc[0]['html']);
+        self::assertStringContainsString('<sup>2</sup>', $toc[1]['html']);
+    }
+
+    public function testTocKeepsTheFootnoteNumbersWhenAHostTransformChangesTheLevels(): void
+    {
+        $shift = new ExtensionDefinition('test.shift', '1', documentTransform: static fn (Document $view): Document => $view->withChildren(array_map(
+            static fn (BlockContent $node): BlockContent => $node instanceof Heading ? $node->withLevel($node->level + 1) : $node,
+            $view->children,
+        )));
+        $result = (new CarveConverter(['headingIds' => 'off', 'extensions' => [$shift]]))
+            ->render("Text[^b]\n\n= One[^a]\n\n= Two[^b]\n\n[^a]: alpha\n\n[^b]: beta");
+        self::assertCount(2, $result->toc());
+        foreach ($result->toc() as $entry) {
+            self::assertStringContainsString('<h2>' . $entry['html'] . '</h2>', $result->html);
+        }
+    }
+
+    public function testAHostTransformThatChangesTheOrderOfTheNotesDoesNotMixUpTheirHeadings(): void
+    {
+        $drop = new ExtensionDefinition(
+            'test.drop',
+            '1',
+            documentTransform: static fn (Document $view): Document => $view->withChildren(
+                $view->children[0] instanceof Paragraph ? array_slice($view->children, 1) : $view->children,
+            ),
+        );
+        $toc = (new CarveConverter(['headingIds' => 'off', 'extensions' => [$drop]]))
+            ->render("Draft[^b]\n\nMore[^a] and[^b]\n\n= One\n\n[^a]: alpha\n\n    = In `A`\n\n[^b]: beta\n\n    = In `B`")->toc();
+        self::assertSame(['One', 'In <code>A</code>', 'In <code>B</code>'], array_column($toc, 'html'));
+        foreach ([['C++', 'C#'], ['Wait…', 'Wait –']] as [$a, $b]) {
+            $source = strtr("Draft[^b]\n\nMore[^a] and[^b]\n\n[^a]: alpha\n\n    = {$a}\n\n[^b]: beta\n\n    = {$b}", ['…' => '...', '–' => '--']);
+            $toc = (new CarveConverter(['headingIds' => 'off', 'extensions' => [$drop]]))->render($source)->toc();
+            self::assertSame([$a, $b], array_column($toc, 'html'));
+        }
+    }
+
+    public function testAHostTransformThatMovesHeadingsWithRawHtmlDoesNotMixThemUp(): void
+    {
+        $reverse = new ExtensionDefinition(
+            'test.reverse',
+            '1',
+            documentTransform: static fn (Document $view): Document => $view->withChildren(array_reverse($view->children)),
+        );
+        $converter = new CarveConverter(['headingIds' => 'off', 'rawHtml' => true, 'extensions' => [$reverse]]);
+        foreach ([['One <br>', 'Two <br>'], ['Part 1 <br>', 'Part 10 <br>'], ['<i></i> One', '<i></i> Two'], ['<br><code>a</code>', '<br><code>b</code>']] as $html) {
+            $source = array_map(static fn (string $inner): string => '= ' . preg_replace(
+                ['~<code>(.)</code>~', '~((?:<(?!code)[^>]+>)+)~'],
+                ['``$1``', '`$1`{=html}'],
+                $inner,
+            ), $html);
+            self::assertSame($html, array_column($converter->render(implode("\n\n", $source))->toc(), 'html'));
+        }
+        self::assertSame('Part 1 <br>', $converter->render("= Part 1 `<br>`{=html}\n\n= Part 10")->toc()[0]['html']);
+    }
+
+    public function testTocKeepsTheFootnoteNumbersBesideANoteThatThePageDoesNotWrite(): void
+    {
+        $part = static fn (array $request): array => ['id' => $request['path'] ?? 'part.crv', 'text' => "= Part {{ \$s }}\n\n[^e]: = Hidden"];
+        $result = (new CarveConverter(['headingIds' => 'off', 'includes' => ['resolver' => $part]]))
+            ->render("{\$s}: sn[^e]\n\nText[^b]\n\n{{ part.crv }}\n\n= Two[^a]\n\n[^a]: alpha\n\n[^b]: beta");
+        $entries = array_column($result->toc(), 'html', 'text');
+        self::assertStringContainsString('<sup>2</sup>', $entries['Two']);
+        self::assertStringContainsString('<h1>' . $entries['Two'] . '</h1>', $result->html);
     }
 
     public function testAHeadingInANoteDoesNotShiftTheOthers(): void
