@@ -448,7 +448,7 @@ class HostIntegrationTest extends TestCase
             documentTransform: static fn (Document $view): Document => $view->withChildren(array_reverse($view->children)),
         );
         $converter = new CarveConverter(['headingIds' => 'off', 'rawHtml' => true, 'extensions' => [$reverse]]);
-        foreach ([['One <br>', 'Two <br>'], ['<i></i> One', '<i></i> Two'], ['<br><code>a</code>', '<br><code>b</code>']] as $html) {
+        foreach ([['One <br>', 'Two <br>'], ['Part 1 <br>', 'Part 10 <br>'], ['<i></i> One', '<i></i> Two'], ['<br><code>a</code>', '<br><code>b</code>']] as $html) {
             $source = array_map(static fn (string $inner): string => '= ' . preg_replace(
                 ['~<code>(.)</code>~', '~((?:<(?!code)[^>]+>)+)~'],
                 ['``$1``', '`$1`{=html}'],
@@ -456,6 +456,7 @@ class HostIntegrationTest extends TestCase
             ), $html);
             self::assertSame($html, array_column($converter->render(implode("\n\n", $source))->toc(), 'html'));
         }
+        self::assertSame('Part 1 <br>', $converter->render("= Part 1 `<br>`{=html}\n\n= Part 10")->toc()[0]['html']);
     }
 
     public function testTocKeepsTheFootnoteNumbersBesideANoteThatThePageDoesNotWrite(): void

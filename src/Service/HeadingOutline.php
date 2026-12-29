@@ -467,12 +467,21 @@ final class HeadingOutline implements ViewTransform
             return [];
         }
         $counted = array_combine($positions, $found);
+        $raw = [];
+        $held = true;
         foreach ($this->single->rawHtml ? $counted : [] as $at => $inner) {
-            $raw = array_filter((new NodeWalker($headings[$at]))->all(), static fn (Node $node): bool => $node instanceof RawInline);
-            if ($raw !== [] && !$this->holds($inner, $headings[$at])) {
-                // Raw HTML can hide a heading and add another one.
-                unset($counted[$at]);
+            $held = $held && $this->holds($inner, $headings[$at]);
+            foreach ((new NodeWalker($headings[$at]))->all() as $node) {
+                if ($node instanceof RawInline) {
+                    $raw[$at] = true;
+
+                    break;
+                }
             }
+        }
+        if (!$held) {
+            // Raw HTML can hide a heading and add another one, and the text of one heading can be a part of another.
+            return array_diff_key($counted, $raw);
         }
 
         return $counted;
