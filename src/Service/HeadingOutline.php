@@ -16,7 +16,6 @@ use MarkupCarve\Carve\Ast\Node\Heading;
 use MarkupCarve\Carve\Ast\Node\InlineExtension;
 use MarkupCarve\Carve\Ast\Node\InlineFootnote;
 use MarkupCarve\Carve\Ast\Node\LinkReferenceDefinition;
-use MarkupCarve\Carve\Ast\Node\RawInline;
 use MarkupCarve\Carve\Ast\Node\Ruby;
 use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
 use MarkupCarve\Carve\Ast\Node\SnippetDefinition;
@@ -38,8 +37,8 @@ use ReflectionObject;
 /**
  * The headings of one page render. Register `extension()` first, so it sees the resolved view before other transforms add
  * numbers or links to a heading. The inner HTML of a heading is read from the page by its id, so notes, section numbers and
- * references are the same in both. A heading without an id is found by its position. One the page does not show for certain
- * is rendered on its own.
+ * references are the same in both. A heading without an id, or with one that raw HTML repeats, is found by its position. One
+ * the page does not show for certain is rendered on its own.
  *
  * @internal
  */
@@ -154,7 +153,8 @@ final class HeadingOutline implements ViewTransform
         }
         $headings = [];
         $uncertain = [];
-        $this->collect($view, new NodeWalker($view), null, $headings, $uncertain);
+        $order = new PageOrder();
+        $this->collect($view, new NodeWalker($view), null, $headings, $uncertain, $order);
         $targets = [];
         $total = [];
         foreach ($headings as $heading) {
@@ -165,7 +165,7 @@ final class HeadingOutline implements ViewTransform
         }
         unset($targets['']);
         $rendered = $this->rendered($html);
-        $unnamed = $this->unnamed($headings, $uncertain, $html);
+        $placed = null;
         $definitions = null;
         $next = [];
         $outline = [];
@@ -175,15 +175,18 @@ final class HeadingOutline implements ViewTransform
             if ($id !== '' && $found === []) {
                 continue;
             }
-            if (isset($unnamed[$at])) {
-                $inner = $unnamed[$at];
-            } elseif ($id !== '' && count($found) === $total[$id]) {
+            if ($id !== '' && count($found) === $total[$id]) {
                 $position = $next[$id] = ($next[$id] ?? -1) + 1;
                 $inner = $found[$position];
             } else {
-                $definitions ??= $this->definitions($view);
-                $page = Carve::render($view->withChildren([$heading, ...$definitions]), $this->single);
-                $inner = $this->rendered($page)[$id][0] ?? null;
+                $placed ??= $this->placed($headings, $uncertain, $order, $html);
+                if (array_key_exists($at, $placed)) {
+                    $inner = $placed[$at];
+                } else {
+                    $definitions ??= $this->definitions($view);
+                    $page = Carve::render($view->withChildren([$heading, ...$definitions]), $this->single);
+                    $inner = $this->rendered($page)[$id][0] ?? null;
+                }
             }
             if ($inner === null) {
                 continue;
@@ -205,45 +208,43 @@ final class HeadingOutline implements ViewTransform
      *
      * @param \MarkupCarve\Carve\Ast\Node $node
      * @param \MarkupCarve\Carve\Ast\NodeWalker $walker
-     * @param \MarkupCarve\Carve\Ast\Node\Footnote|\MarkupCarve\Carve\Ast\Node\BlockExtension|null $inside The note, or the
-     *   extension with a renderer of the host, that holds the node.
+     * @param \MarkupCarve\Carve\Ast\Node\BlockExtension|null $inside The extension with a renderer of the host that holds
+     *   the node.
      * @param list<\MarkupCarve\Carve\Ast\Node\Heading> $headings
-     * @param array<int, \MarkupCarve\Carve\Ast\Node\Footnote|\MarkupCarve\Carve\Ast\Node\BlockExtension> $uncertain The
-     *   holder of a heading by the position of the heading in the list.
+     * @param array<int, \MarkupCarve\Carve\Ast\Node\BlockExtension> $uncertain The holder of a heading by the position of
+     *   the heading in the list.
+     * @param \MarkupCarve\LaravelCarve\Service\PageOrder $order
      */
-    private function collect(Node $node, NodeWalker $walker, Footnote|BlockExtension|null $inside, array &$headings, array &$uncertain): void
+    private function collect(Node $node, NodeWalker $walker, ?BlockExtension $inside, array &$headings, array &$uncertain, PageOrder $order): void
     {
+        $part = $order->enter($node, count($headings));
         if ($node instanceof Heading) {
             if ($inside !== null) {
                 $uncertain[count($headings)] = $inside;
             }
             $headings[] = $node;
-
-            return;
-        }
-        if ($node instanceof Footnote) {
-            $inside ??= $node;
         }
         $children = null;
         $host = null;
         $start = count($headings);
-        if ($node instanceof BlockExtension) {
+        if ($node instanceof BlockExtension || $node instanceof InlineExtension) {
             $host = $this->renderers[$node->name . ' ' . $node->version] ?? null;
             if ($host === null) {
                 $children = $node->fallback;
             } else {
-                $inside = $host ? $node : $inside;
+                $inside = $host && $node instanceof BlockExtension ? $node : $inside;
                 $children = $walker->children($node->withFallback([]));
             }
         }
         foreach ($children ?? $walker->children($node) as $child) {
             if ($child instanceof Node) {
-                $this->collect($child, $walker, $inside, $headings, $uncertain);
+                $this->collect($child, $walker, $inside, $headings, $uncertain, $order);
             }
         }
-        if ($host !== null) {
+        if ($host !== null && $node instanceof BlockExtension) {
             $this->collectFallback($node, $walker, $host, $start, $headings, $uncertain);
         }
+        $order->leave($node, $part);
     }
 
     /**
@@ -255,7 +256,7 @@ final class HeadingOutline implements ViewTransform
      * @param bool $host Whether a renderer of the host writes the extension.
      * @param int $start The position of the first heading of the slots.
      * @param list<\MarkupCarve\Carve\Ast\Node\Heading> $headings
-     * @param array<int, \MarkupCarve\Carve\Ast\Node\Footnote|\MarkupCarve\Carve\Ast\Node\BlockExtension> $uncertain
+     * @param array<int, \MarkupCarve\Carve\Ast\Node\BlockExtension> $uncertain
      */
     private function collectFallback(BlockExtension $node, NodeWalker $walker, bool $host, int $start, array &$headings, array &$uncertain): void
     {
@@ -266,9 +267,10 @@ final class HeadingOutline implements ViewTransform
         }
         $fallback = [];
         $ignored = [];
+        $order = new PageOrder();
         foreach ($node->fallback as $child) {
             if ($child instanceof Node) {
-                $this->collect($child, $walker, $node, $fallback, $ignored);
+                $this->collect($child, $walker, $node, $fallback, $ignored, $order);
             }
         }
         $listed = [];
@@ -303,51 +305,72 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
-     * The inner HTML of the headings without an id, by their position in the list. They stand on the page in document order,
-     * before the notes; without the same number of headings there, none is certain.
+     * The inner HTML of the headings by their position in the list, null for one the page does not show. Every opening tag
+     * on the page has to belong to a heading or to raw HTML in the order of the view; otherwise no heading is certain.
      *
      * @param list<\MarkupCarve\Carve\Ast\Node\Heading> $headings
-     * @param array<int, \MarkupCarve\Carve\Ast\Node\Footnote|\MarkupCarve\Carve\Ast\Node\BlockExtension> $uncertain
+     * @param array<int, \MarkupCarve\Carve\Ast\Node\BlockExtension> $uncertain
+     * @param \MarkupCarve\LaravelCarve\Service\PageOrder $order
      * @param string $html
      *
-     * @return array<int, string>
+     * @return array<int, string|null>
      */
-    private function unnamed(array $headings, array $uncertain, string $html): array
+    private function placed(array $headings, array $uncertain, PageOrder $order, string $html): array
     {
-        $positions = [];
-        foreach ($headings as $at => $heading) {
-            if ($this->pageId($heading) !== '') {
-                continue;
-            }
-            $inside = $uncertain[$at] ?? null;
-            if ($inside instanceof BlockExtension) {
+        $skipped = [];
+        foreach (array_keys($uncertain) as $at) {
+            $id = $this->pageId($headings[$at]);
+            if ($id === '') {
                 // A renderer of the host can leave out headings and write its own.
                 return [];
             }
-            if ($inside === null) {
-                $positions[] = $at;
+            $skipped[$id] = true;
+        }
+        $skipLabels = $this->single->mode === RenderMode::Static;
+        $page = [];
+        foreach ($this->openings($html, $skipLabels) as $opening) {
+            if (!isset($skipped[$opening['id']])) {
+                $page[] = $opening;
             }
         }
-        if ($positions === []) {
-            return [];
-        }
-        $notes = strrpos($html, '<section role="doc-endnotes"');
-        $found = $this->rendered($notes === false ? $html : substr($html, 0, $notes), $this->single->mode === RenderMode::Static)[''] ?? [];
-
-        if (count($found) !== count($positions)) {
-            return [];
-        }
-        $unnamed = array_combine($positions, $found);
-        foreach ($this->single->rawHtml ? $positions : [] as $at) {
-            foreach ((new NodeWalker($headings[$at]))->all() as $node) {
-                if ($node instanceof RawInline) {
-                    // Raw HTML can end the heading early on the page.
-                    unset($unnamed[$at]);
+        $placed = array_fill_keys(array_keys($headings), null);
+        $next = 0;
+        foreach ($order->entries() as $entry) {
+            if (is_string($entry)) {
+                $raw = $this->single->rawHtml ? $this->openings($entry, $skipLabels) : [];
+                if ($raw === []) {
+                    continue;
                 }
+                $start = ($page[$next]['start'] ?? -1) - $raw[0]['start'];
+                $entry = rtrim($entry);
+                if ($start < 0 || substr_compare($html, $entry, $start, strlen($entry)) !== 0) {
+                    return [];
+                }
+                $next += count($raw);
+
+                continue;
             }
+            $id = $this->pageId($headings[$entry]);
+            if (isset($skipped[$id])) {
+                continue;
+            }
+            $opening = $page[$next++] ?? null;
+            $level = $headings[$entry]->level;
+            if ($opening === null || $opening['tag'] !== ($level > 6 ? 'div' : 'h' . $level) || ($id !== '' && $opening['id'] !== $id)) {
+                return [];
+            }
+            $end = strpos($html, '</' . $opening['tag'] . '>', $opening['end']);
+            if ($end === false) {
+                return [];
+            }
+            $placed[$entry] = substr($html, $opening['end'], $end - $opening['end']);
         }
 
-        return $unnamed;
+        return $next === count($page) ? array_filter(
+            $placed,
+            fn (int $at): bool => !isset($skipped[$this->pageId($headings[$at])]),
+            ARRAY_FILTER_USE_KEY,
+        ) : [];
     }
 
     /**
@@ -373,21 +396,42 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
-     * The inner HTML of the page's headings by id, each list in page order. The lookahead keeps an unclosed raw heading from
-     * hiding the next one.
+     * The inner HTML of the page's headings by id, each list in page order.
+     *
+     * @return array<string, list<string>>
+     */
+    private function rendered(string $html): array
+    {
+        $rendered = [];
+        $ends = [];
+        foreach ($this->openings($html) as ['tag' => $tag, 'id' => $id, 'end' => $start]) {
+            // Unclosed raw headings share the next closing tag, so it is searched once.
+            if (($ends[$tag] ?? -1) !== false && ($ends[$tag] ?? -1) < $start) {
+                $ends[$tag] = strpos($html, "</{$tag}>", $start);
+            }
+            if ($ends[$tag] !== false) {
+                $rendered[$id][] = substr($html, $start, $ends[$tag] - $start);
+            }
+        }
+
+        return $rendered;
+    }
+
+    /**
+     * The opening tags of the headings in page order. The lookahead keeps an unclosed raw tag from hiding the next one.
      *
      * @param string $html
      * @param bool $skipLabels Leaves out the headings that a static render writes for the titles of tabs and the like.
      *
-     * @return array<string, list<string>>
+     * @return list<array{tag: string, id: string, start: int, end: int}>
      */
-    private function rendered(string $html, bool $skipLabels = false): array
+    private function openings(string $html, bool $skipLabels = false): array
     {
         $attribute = self::ATTRIBUTE;
         // A section takes the id of its heading, and a level above 6 is a `<div role="heading">`.
-        $pattern = "~(?=(?:<section((?:{$attribute})*)>\\s*)?<(?:(h[1-6])((?:{$attribute})*)|(div)((?:{$attribute})*?\\srole=\"heading\"(?:{$attribute})*))>(.*?)</(?:\\2|\\4)>)~s";
+        $pattern = "~(?=(?:<section((?:{$attribute})*)>\\s*)?<(?:(h[1-6])((?:{$attribute})*)|(div)((?:{$attribute})*?\\srole=\"heading\"(?:{$attribute})*))>())~";
         preg_match_all($pattern, $html, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
-        $rendered = [];
+        $openings = [];
         $seen = [];
         foreach ($matches as $groups) {
             // A heading in a section matches with it and once more on its own.
@@ -401,10 +445,10 @@ final class HeadingOutline implements ViewTransform
                 continue;
             }
             $id = preg_match('~\sid="([^"]*)"~', $match[3] . $match[5] . $match[1], $found) === 1 ? $this->decoded($found[1]) : '';
-            $rendered[$id][] = $match[6];
+            $openings[] = ['tag' => $match[2] . $match[4], 'id' => $id, 'start' => $start, 'end' => $groups[6][1]];
         }
 
-        return $rendered;
+        return $openings;
     }
 
     private function isLabel(string $section, string $heading): bool

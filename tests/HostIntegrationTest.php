@@ -290,7 +290,7 @@ class HostIntegrationTest extends TestCase
                     'rawHtml' => true,
                 ], [
                     $entry('One', 'One', 'a'),
-                    $entry('Two One', 'Two <!-- <a href="#a">Raw</a> -->&lt;/#a&gt;', ''),
+                    $entry('Two One', 'Two <!-- <a href="#a">Raw</a> --><a href="#a">One</a>', ''),
                 ],
             ],
             'heading in a comment' => [
@@ -349,6 +349,56 @@ class HostIntegrationTest extends TestCase
             'note in an extension' => ["::: details \"More\"\nText[^b]\n:::\n\n= One[^a]" . $notes, $off + $details, ['One']],
             'section numbers' => ["> = Nested\n\n= Top[^a]" . $notes, $off + ['extensions' => (new ExtensionFactory())->create('heading_numbers')], ['Nested', 'Top']],
             'profile without headings' => ['= One' . $notes, $off + ['profile' => 'comment'], []],
+        ];
+    }
+
+    /**
+     * @param string $source
+     * @param array<string, mixed> $options
+     * @param list<string> $entries
+     */
+    #[DataProvider('hiddenHeadings')]
+    public function testTocReadsAHeadingBesideRawHtmlOrInANoteFromThePage(string $source, array $options, array $entries): void
+    {
+        $renders = 0;
+        $count = new ExtensionDefinition('test.count', '1', documentTransform: static function (Document $view) use (&$renders): Document {
+            $renders++;
+
+            return $view;
+        });
+        $extensions = [$count, ...(new ExtensionFactory())->create('details')];
+        $toc = (new CarveConverter($options + ['headingIds' => 'off', 'rawHtml' => true, 'extensions' => $extensions]))->render($source)->toc();
+        $html = preg_replace('~<a id="[^"]*" href="#[^"]*" role="doc-noteref"><sup>(\d+)</sup></a>~', '[$1]', array_column($toc, 'html'));
+        self::assertSame($entries, $html);
+        self::assertSame(1, $renders);
+    }
+
+    /**
+     * @return array<string, array{string, array<string, mixed>, list<string>}>
+     */
+    public static function hiddenHeadings(): array
+    {
+        $notes = "\n\n[^a]: alpha[^c]\n\n    = In A[^d]\n\n[^b]: beta\n\n    = In B\n\n[^c]: gamma\n\n[^d]: delta\n\n[^z]: unused\n\n    = Unused";
+        $raw = "```=html\n<section id=\"x\">\n<h1>Raw</h1>\n<!-- <h2> -->\n```\n\n";
+        $part = static fn (array $request): array => ['id' => $request['path'] ?? 'part.crv', 'text' => "Text[^x]\n\n= Part[^a]\n\n[^a]: own\n\n    = In part\n\n[^x]: other"];
+
+        return [
+            'headings in notes' => ["Text[^b]\n\n= One[^a]" . $notes, [], ['One[2]', 'In A[4]', 'In B']],
+            'raw headings' => ["Text[^b]\n\n{$raw}= One[^a]\n\n{$raw}== Two[^c]" . $notes, [], ['One[2]', 'Two[3]', 'In A[4]', 'In B']],
+            'raw element in a heading' => ["Text[^b]\n\n= One[^a] `<br>`{=html}" . $notes, [], ['One[2] <br>', 'In A[4]', 'In B']],
+            'raw heading in a note' => ["Text^[own `<h1>Raw</h1>`{=html}]\n\n= One[^a]\n\n[^a]: alpha", [], ['One[2]']],
+            'raw heading in an extension' => ["::: details \"More\"\nText[^b]\n\n{$raw}= In[^c]\n:::\n\n= One[^a]" . $notes, [], ['In[2]', 'One[3]', 'In A[4]', 'In B']],
+            'raw heading with the id' => [
+                "Text[^b]\n\n```=html\n<h1 id=\"One\">Raw</h1>\n```\n\n= One[^c]\n\n[^b]: beta\n\n[^c]: gamma", ['headingIds' => 'keep-case'], ['One[2]'],
+            ],
+            'other raw format' => ["Text[^b]\n\n```=latex\n<h1>Raw</h1>\n```\n\n= One[^c]\n\n[^b]: beta\n\n[^c]: gamma", [], ['One[2]']],
+            'raw HTML off' => ["Text[^b]\n\n{$raw}= One[^c]\n\n[^b]: beta\n\n[^c]: gamma", ['rawHtml' => false], ['One[2]']],
+            'placed notes' => ["= One[^a]\n\n::: footnotes\n:::\n\n= Two[^b]" . $notes, [], ['One[1]', 'Two[2]', 'In A[4]', 'In B']],
+            'notes of an included file' => [
+                "Text[^x]\n\n{{ part.crv }}\n\n= One[^a]\n\n[^a]: outer\n\n    = Outer\n\n[^x]: X\n\n    = In X",
+                ['includes' => ['resolver' => $part]],
+                ['Part[3]', 'In part', 'One[4]', 'Outer', 'In X'],
+            ],
         ];
     }
 
