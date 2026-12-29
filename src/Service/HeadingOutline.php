@@ -97,7 +97,7 @@ final class HeadingOutline implements ViewTransform
             $renderer = $renderer instanceof TrustedRawRenderer ? $renderer->renderer : $this->callback($renderer);
         }
         if (!$renderer instanceof Closure) {
-            return $renderer !== null && str_starts_with($renderer::class, 'MarkupCarve\\Carve\\');
+            return $renderer !== null && $this->isEngineClass($renderer::class);
         }
         $function = new ReflectionFunction($renderer);
         $object = $function->getClosureThis();
@@ -105,7 +105,15 @@ final class HeadingOutline implements ViewTransform
             return $this->isStandard($object);
         }
 
-        return str_starts_with($function->getClosureScopeClass()?->getName() ?? '', 'MarkupCarve\\Carve\\');
+        return $this->isEngineClass($function->getClosureScopeClass()?->getName() ?? '');
+    }
+
+    /**
+     * PHP names an anonymous class of the host after the engine interface it implements.
+     */
+    private function isEngineClass(string $class): bool
+    {
+        return str_starts_with($class, 'MarkupCarve\\Carve\\') && !str_contains($class, '@anonymous');
     }
 
     /**
@@ -263,26 +271,30 @@ final class HeadingOutline implements ViewTransform
                 $this->collect($child, $walker, $node, $fallback, $ignored);
             }
         }
-        $rest = [];
-        foreach ($fallback as $heading) {
-            $rest[$this->key($heading)][] = $heading;
-        }
+        $listed = [];
         foreach (array_diff_key($slots, $unnamed) as $heading) {
-            $rest[$this->key($heading)] = array_filter(
-                $rest[$this->key($heading)] ?? [],
-                fn (Heading $other): bool => $this->id($other) !== $this->id($heading),
-            );
+            $listed[$this->id($heading) . ' ' . $this->key($heading)] = true;
         }
+        $slotsByKey = [];
         foreach ($unnamed as $at => $heading) {
+            $slotsByKey[$this->key($heading)][] = $start + $at;
+        }
+        $next = [];
+        $named = [];
+        foreach ($fallback as $heading) {
             $key = $this->key($heading);
-            if (($rest[$key] ?? []) !== []) {
-                array_splice($headings, $start + $at, 1, [array_shift($rest[$key])]);
+            if (isset($listed[$this->id($heading) . ' ' . $key])) {
+                continue;
+            }
+            $position = $next[$key] = ($next[$key] ?? -1) + 1;
+            if (isset($slotsByKey[$key][$position])) {
+                $named[$slotsByKey[$key][$position]] = $heading;
+            } elseif ($host) {
+                $uncertain[count($headings)] = $node;
+                $headings[] = $heading;
             }
         }
-        foreach ($host ? array_merge(...array_values($rest)) : [] as $heading) {
-            $uncertain[count($headings)] = $node;
-            $headings[] = $heading;
-        }
+        $headings = array_values(array_replace($headings, $named));
     }
 
     private function key(Heading $heading): string

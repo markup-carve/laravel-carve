@@ -25,6 +25,7 @@ use MarkupCarve\Carve\Extension\Details;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\Matcher;
 use MarkupCarve\Carve\Extension\Name;
+use MarkupCarve\Carve\Extension\NodeRenderer;
 use MarkupCarve\Carve\Extension\Output\Element;
 use MarkupCarve\Carve\Extension\Output\OutputNode;
 use MarkupCarve\Carve\Extension\Output\Text;
@@ -423,7 +424,14 @@ class HostIntegrationTest extends TestCase
     public function testAReplacedStandardRendererDoesNotMixUpTheHeadingsWithoutIds(string $mode): void
     {
         $own = static fn (Node $node, RenderHost $host): OutputNode => new Element('h1', [], [new Text('Own')]);
-        foreach ([$own, (new ClosureRenderer($own))->render(...), new TrustedRawRenderer(new TrustedRawRenderer($own))] as $renderer) {
+        $anonymous = new class implements NodeRenderer {
+            public function render(Node $node, RenderHost $host): OutputNode
+            {
+                return new Element('h1', [], [new Text('Own')]);
+            }
+        };
+        $wrapped = [(new ClosureRenderer($own))->render(...), new TrustedRawRenderer(new TrustedRawRenderer($own))];
+        foreach ([$own, ...$wrapped, $anonymous, $anonymous->render(...)] as $renderer) {
             $definition = Details::bundle()->definitions()[0]->withRenderer($renderer)->withBuildTimeRenderer($renderer);
             $toc = (new CarveConverter(['headingIds' => 'off', 'mode' => $mode, 'extensions' => [$definition]]))
                 ->render("::: details \"More\"\n= Inside\n:::\n\n= After")->toc();
