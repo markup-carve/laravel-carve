@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixes
+
+- List a heading inside a `details`, `spoiler` or `tabs` container once in `toc()`. With heading ids off, its entry and those after it now keep the footnote numbers of the page (#100).
+
 ## 0.2.4 - 2026-12-19
 
 ### Improvements

@@ -10,12 +10,29 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Str;
+use MarkupCarve\Carve\Ast\BlockContent;
+use MarkupCarve\Carve\Ast\Enum\BlockExtensionForm;
+use MarkupCarve\Carve\Ast\Node;
+use MarkupCarve\Carve\Ast\Node\BlockExtension;
+use MarkupCarve\Carve\Ast\Node\Div;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Carve as Engine;
 use MarkupCarve\Carve\CarveRenderError;
 use MarkupCarve\Carve\Export\ExportTarget;
+use MarkupCarve\Carve\Extension\Claim;
+use MarkupCarve\Carve\Extension\ClosureRenderer;
+use MarkupCarve\Carve\Extension\Details;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
+use MarkupCarve\Carve\Extension\Matcher;
 use MarkupCarve\Carve\Extension\Name;
+use MarkupCarve\Carve\Extension\NodeRenderer;
+use MarkupCarve\Carve\Extension\Output\Element;
+use MarkupCarve\Carve\Extension\Output\OutputNode;
+use MarkupCarve\Carve\Extension\Output\Text;
+use MarkupCarve\Carve\Extension\RenderHost;
+use MarkupCarve\Carve\Extension\Spoiler;
+use MarkupCarve\Carve\Extension\Tabs;
+use MarkupCarve\Carve\Extension\TrustedRawRenderer;
 use MarkupCarve\LaravelCarve\Casts\AsCarve;
 use MarkupCarve\LaravelCarve\Casts\AsCarveDocument;
 use MarkupCarve\LaravelCarve\Facades\Carve;
@@ -353,6 +370,135 @@ class HostIntegrationTest extends TestCase
         self::assertNotEmpty($toc);
         foreach ($toc as $entry) {
             self::assertStringStartsWith($entry['text'] . '<a ', $entry['html']);
+        }
+    }
+
+    /**
+     * @param string $source
+     * @param list<string> $texts
+     */
+    #[DataProvider('containerHeadings')]
+    public function testTocListsAHeadingInAContainerOnce(string $source, array $texts): void
+    {
+        $factory = new ExtensionFactory();
+        $extensions = [...$factory->create('details'), ...$factory->create('spoiler'), ...$factory->create('tabs')];
+        $bare = [Details::bundle()->withoutRenderers(), Spoiler::bundle()->withoutRenderers(), Tabs::bundle()->withoutRenderers()];
+        $source = "Text[^c]\n\n{$source}\n\n= After[^b]\n\n[^a]: alpha\n\n[^b]: beta\n\n[^c]: gamma";
+        foreach (['keep-case', 'off'] as $ids) {
+            foreach ([['extensions' => $extensions], ['extensions' => $extensions, 'mode' => 'static'], ['extensions' => $bare]] as $options) {
+                $result = (new CarveConverter($options + ['headingIds' => $ids]))->render($source);
+                self::assertSame([...$texts, 'After'], array_column($result->toc(), 'text'));
+                self::assertSame($ids === 'off' ? array_fill(0, count($texts) + 1, '') : [...$texts, 'After'], array_column($result->toc(), 'id'));
+                foreach ($result->toc() as $entry) {
+                    self::assertStringContainsString('<sup>', $entry['html']);
+                    self::assertSame(1, substr_count($result->html, '>' . $entry['html'] . '</h1>'));
+                }
+            }
+        }
+    }
+
+    /**
+     * @return array<string, array{string, list<string>}>
+     */
+    public static function containerHeadings(): array
+    {
+        return [
+            'details' => ["::: details \"More\"\n= Inside[^a]\n:::", ['Inside']],
+            'spoiler' => ["::: spoiler \"More\"\n= Inside[^a]\n:::", ['Inside']],
+            'tabs' => [":::: tabs\n::: tab \"A\"\n= One[^a]\n:::\n::: tab \"B\"\n= Two[^b]\n:::\n::::", ['One', 'Two']],
+            'details in a tab' => ["::::: tabs\n:::: tab \"A\"\n::: details \"More\"\n= Deep[^a]\n:::\n::::\n:::::", ['Deep']],
+        ];
+    }
+
+    public function testAHostRendererDoesNotMixUpTheHeadingsWithoutIds(): void
+    {
+        $toc = (new CarveConverter([
+            'headingIds' => 'off',
+            'extensions' => (new ExtensionFactory())->create('details'),
+            'renderers' => ['carve.details' => static fn (): string => '<h1>Own</h1>'],
+        ]))->render("::: details \"More\"\n= Inside\n:::\n\n= After")->toc();
+        self::assertSame(['Inside', 'After'], array_column($toc, 'html'));
+    }
+
+    #[DataProvider('renderModes')]
+    public function testAReplacedStandardRendererDoesNotMixUpTheHeadingsWithoutIds(string $mode): void
+    {
+        $own = static fn (Node $node, RenderHost $host): OutputNode => new Element('h1', [], [new Text('Own')]);
+        $anonymous = new class implements NodeRenderer {
+            public function render(Node $node, RenderHost $host): OutputNode
+            {
+                return new Element('h1', [], [new Text('Own')]);
+            }
+        };
+        $wrapped = [(new ClosureRenderer($own))->render(...), new TrustedRawRenderer(new TrustedRawRenderer($own))];
+        foreach ([$own, ...$wrapped, $anonymous, $anonymous->render(...)] as $renderer) {
+            $definition = Details::bundle()->definitions()[0]->withRenderer($renderer)->withBuildTimeRenderer($renderer);
+            $toc = (new CarveConverter(['headingIds' => 'off', 'mode' => $mode, 'extensions' => [$definition]]))
+                ->render("::: details \"More\"\n= Inside\n:::\n\n= After")->toc();
+            self::assertSame(['Inside', 'After'], array_column($toc, 'html'));
+        }
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function renderModes(): array
+    {
+        return ['interactive' => ['interactive'], 'static' => ['static']];
+    }
+
+    public function testTocKeepsAHeadingThatOnlyTheFallbackHolds(): void
+    {
+        $details = Details::bundle()->definitions()[0];
+        $definition = new ExtensionDefinition(
+            'test.box',
+            '1',
+            matcher: new Matcher(BlockExtensionForm::Div, 'box'),
+            transform: static function (Claim $claim): ?BlockExtension {
+                $node = $claim->typedNode();
+
+                return $node instanceof Div ? new BlockExtension([], 'test.box', $node->children, '1') : null;
+            },
+            renderer: static fn (Node $node, RenderHost $host): OutputNode => $host->blocks($node instanceof BlockExtension ? $node->fallback : []),
+        );
+        $source = "::: box\n= Inside\n\n::: details \"More\"\n= Deep\n:::\n:::\n\n= After";
+        foreach (['keep-case', 'off'] as $ids) {
+            $result = (new CarveConverter(['headingIds' => $ids, 'extensions' => [$definition, $details]]))->render($source);
+            self::assertSame(3, substr_count($result->html, '<h1'));
+            self::assertSame(['Inside', 'Deep', 'After'], array_column($result->toc(), 'text'));
+        }
+    }
+
+    #[DataProvider('renderModes')]
+    public function testTocKeepsAHeadingInAnExtensionWithoutARendererInsideAContainer(string $mode): void
+    {
+        $source = "= Same\n\n:::::: details \"More\"\n::::: tabs\n:::: tab \"A\"\n= Same[^a]\n\n= Same\n::::\n:::::\n::::::\n\n= After\n\n[^a]: alpha";
+        $tabs = Tabs::bundle()->withoutRenderers();
+        $own = static fn (Node $node, RenderHost $host): OutputNode => $host->blocks(
+            $node instanceof BlockExtension ? array_values(array_filter($node->slots->items['body'] ?? [], static fn (Node $child): bool => $child instanceof BlockContent)) : [],
+        );
+        $replaced = Details::bundle()->definitions()[0]->withRenderer($own)->withBuildTimeRenderer($own);
+        foreach ([Details::bundle(), $replaced] as $details) {
+            $result = (new CarveConverter(['mode' => $mode, 'extensions' => [$details, $tabs]]))->render($source);
+            self::assertSame(['Same', 'Same', 'Same', 'After'], array_column($result->toc(), 'text'));
+            foreach ($result->toc() as $entry) {
+                self::assertStringContainsString('id="' . $entry['id'] . '"', $result->html);
+            }
+            self::assertCount(4, array_unique(array_column($result->toc(), 'id')));
+        }
+    }
+
+    public function testAnAuthoredHeadingWithTheClassOfALabelKeepsItsFootnoteNumber(): void
+    {
+        $source = "Text[^c]\n\n{.tabs-label}\n=== Inside[^a]\n\n:::: tabs\n::: tab \"A\"\n{.tabs-label}\n=== One[^b]\n:::\n::::\n\n[^a]: alpha\n\n[^b]: beta\n\n[^c]: gamma";
+        $result = (new CarveConverter([
+            'headingIds' => 'off',
+            'mode' => 'static',
+            'extensions' => (new ExtensionFactory())->create('tabs'),
+        ]))->render($source);
+        self::assertSame(['Inside', 'One'], array_column($result->toc(), 'text'));
+        foreach ($result->toc() as $entry) {
+            self::assertSame(1, substr_count($result->html, '>' . $entry['html'] . '</h3>'));
         }
     }
 
