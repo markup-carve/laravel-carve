@@ -424,6 +424,14 @@ class HostIntegrationTest extends TestCase
         ];
     }
 
+    public function testTocKeepsTheFootnoteNumbersWhenAnExtensionChangesTheQuotes(): void
+    {
+        $toc = (new CarveConverter(['headingIds' => 'off', 'rawHtml' => true, 'extensions' => (new ExtensionFactory())->create(['type' => 'smart_quotes', 'locale' => 'de'])]))
+            ->render("Text[^b]\n\n```=html\n<h2>Raw</h2>\n```\n\n= \"A\"\n\n= Two[^a]\n\n[^a]: alpha\n\n[^b]: beta")->toc();
+        self::assertSame('„A“', $toc[0]['html']);
+        self::assertStringContainsString('<sup>2</sup>', $toc[1]['html']);
+    }
+
     public function testTocKeepsTheFootnoteNumbersWhenAHostTransformChangesTheLevels(): void
     {
         $shift = new ExtensionDefinition('test.shift', '1', documentTransform: static fn (Document $view): Document => $view->withChildren(array_map(

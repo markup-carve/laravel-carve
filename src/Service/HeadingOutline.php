@@ -6,6 +6,7 @@ namespace MarkupCarve\LaravelCarve\Service;
 
 use Closure;
 use MarkupCarve\Carve\Ast\BlockContent;
+use MarkupCarve\Carve\Ast\Enum\SmartPunctuationKind;
 use MarkupCarve\Carve\Ast\Node;
 use MarkupCarve\Carve\Ast\Node\AbbreviationDef;
 use MarkupCarve\Carve\Ast\Node\Admonition;
@@ -437,7 +438,7 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
-     * Whether the HTML has the authored text of a heading in its order, whitespace aside. Raw HTML can end the heading
+     * Whether the HTML has the authored text of a heading in its order, whitespace and quotes aside. Raw HTML can end the heading
      * early on the page, so the text after its closing tag does not count. A heading without any text is not certain.
      */
     private function holds(string $html, Heading $heading): bool
@@ -454,7 +455,7 @@ final class HeadingOutline implements ViewTransform
                 if (preg_match('~</(?:h[1-6]|div)~', $node->value) === 1) {
                     return $compared;
                 }
-            } elseif ($node instanceof Text || $node instanceof Code || $node instanceof Math || $node instanceof SmartPunctuation) {
+            } elseif ($node instanceof Text || $node instanceof Code || $node instanceof Math || ($node instanceof SmartPunctuation && !$this->isQuote($node))) {
                 $text = $plain($node instanceof SmartPunctuation ? $this->text($node, []) : $node->value);
                 $compared = $compared || $text !== '';
                 $found = strpos($page, $text, $at);
@@ -509,6 +510,20 @@ final class HeadingOutline implements ViewTransform
         }
 
         return $counted;
+    }
+
+    /**
+     * A later transform can write a quote or an apostrophe with the glyph of another locale.
+     */
+    private function isQuote(SmartPunctuation $node): bool
+    {
+        return in_array($node->kind, [
+            SmartPunctuationKind::LeftDoubleQuote,
+            SmartPunctuationKind::LeftSingleQuote,
+            SmartPunctuationKind::RightDoubleQuote,
+            SmartPunctuationKind::RightSingleQuote,
+            SmartPunctuationKind::Apostrophe,
+        ], true);
     }
 
     private function hasRaw(Heading $heading): bool
