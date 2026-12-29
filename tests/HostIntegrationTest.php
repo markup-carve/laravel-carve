@@ -436,8 +436,8 @@ class HostIntegrationTest extends TestCase
             ),
         );
         $toc = (new CarveConverter(['headingIds' => 'off', 'extensions' => [$drop]]))
-            ->render("Draft[^b]\n\nMore[^a] and[^b]\n\n= One\n\n[^a]: alpha\n\n    = In A\n\n[^b]: beta\n\n    = In B")->toc();
-        self::assertSame(['One', 'In A', 'In B'], array_column($toc, 'html'));
+            ->render("Draft[^b]\n\nMore[^a] and[^b]\n\n= One\n\n[^a]: alpha\n\n    = In `A`\n\n[^b]: beta\n\n    = In `B`")->toc();
+        self::assertSame(['One', 'In <code>A</code>', 'In <code>B</code>'], array_column($toc, 'html'));
     }
 
     public function testAHostTransformThatMovesHeadingsWithRawHtmlDoesNotMixThemUp(): void
@@ -447,9 +447,15 @@ class HostIntegrationTest extends TestCase
             '1',
             documentTransform: static fn (Document $view): Document => $view->withChildren(array_reverse($view->children)),
         );
-        $toc = (new CarveConverter(['headingIds' => 'off', 'rawHtml' => true, 'extensions' => [$reverse]]))
-            ->render("= One `<br>`{=html}\n\n= Two `<br>`{=html}")->toc();
-        self::assertSame(['One <br>', 'Two <br>'], array_column($toc, 'html'));
+        $converter = new CarveConverter(['headingIds' => 'off', 'rawHtml' => true, 'extensions' => [$reverse]]);
+        foreach ([['One <br>', 'Two <br>'], ['<i></i> One', '<i></i> Two'], ['<br><code>a</code>', '<br><code>b</code>']] as $html) {
+            $source = array_map(static fn (string $inner): string => '= ' . preg_replace(
+                ['~<code>(.)</code>~', '~((?:<(?!code)[^>]+>)+)~'],
+                ['``$1``', '`$1`{=html}'],
+                $inner,
+            ), $html);
+            self::assertSame($html, array_column($converter->render(implode("\n\n", $source))->toc(), 'html'));
+        }
     }
 
     public function testTocKeepsTheFootnoteNumbersBesideANoteThatThePageDoesNotWrite(): void

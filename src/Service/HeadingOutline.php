@@ -11,6 +11,7 @@ use MarkupCarve\Carve\Ast\Node\AbbreviationDef;
 use MarkupCarve\Carve\Ast\Node\Admonition;
 use MarkupCarve\Carve\Ast\Node\BlockExtension;
 use MarkupCarve\Carve\Ast\Node\CitationDefinition;
+use MarkupCarve\Carve\Ast\Node\Code;
 use MarkupCarve\Carve\Ast\Node\Div;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\Node\Footnote;
@@ -19,6 +20,7 @@ use MarkupCarve\Carve\Ast\Node\Image;
 use MarkupCarve\Carve\Ast\Node\InlineExtension;
 use MarkupCarve\Carve\Ast\Node\InlineFootnote;
 use MarkupCarve\Carve\Ast\Node\LinkReferenceDefinition;
+use MarkupCarve\Carve\Ast\Node\Math;
 use MarkupCarve\Carve\Ast\Node\RawInline;
 use MarkupCarve\Carve\Ast\Node\Ruby;
 use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
@@ -408,22 +410,25 @@ final class HeadingOutline implements ViewTransform
 
     /**
      * Whether the HTML has the letters and digits of the authored text of a heading, in their order. Raw HTML can end
-     * the heading early on the page, so the text after it does not count.
+     * the heading early on the page, so the text after its closing tag does not count. A heading without any is not certain.
      */
     private function holds(string $html, Heading $heading): bool
     {
         $plain = fn (string $text): string => (string)preg_replace('~[^\pL\pN]+~u', '', $text);
         $page = $plain($this->decoded((string)preg_replace('~<[^<>]*>~', '', $html)));
         $at = 0;
+        $compared = false;
         $walker = new NodeWalker($heading);
         $nodes = array_reverse($walker->children($heading));
         while ($nodes !== []) {
             $node = array_pop($nodes);
             if ($node instanceof RawInline) {
-                return true;
-            }
-            if ($node instanceof Text) {
+                if (preg_match('~</(?:h[1-6]|div)~', $node->value) === 1) {
+                    return $compared;
+                }
+            } elseif ($node instanceof Text || $node instanceof Code || $node instanceof Math) {
                 $text = $plain($node->value);
+                $compared = $compared || $text !== '';
                 $found = strpos($page, $text, $at);
                 if ($found === false) {
                     return false;
@@ -434,7 +439,7 @@ final class HeadingOutline implements ViewTransform
             }
         }
 
-        return true;
+        return $compared;
     }
 
     /**
@@ -463,13 +468,10 @@ final class HeadingOutline implements ViewTransform
         }
         $counted = array_combine($positions, $found);
         foreach ($this->single->rawHtml ? $counted : [] as $at => $inner) {
-            foreach ((new NodeWalker($headings[$at]))->all() as $node) {
-                if ($node instanceof RawInline && !$this->holds($inner, $headings[$at])) {
-                    // Raw HTML can hide a heading and add another one.
-                    unset($counted[$at]);
-
-                    break;
-                }
+            $raw = array_filter((new NodeWalker($headings[$at]))->all(), static fn (Node $node): bool => $node instanceof RawInline);
+            if ($raw !== [] && !$this->holds($inner, $headings[$at])) {
+                // Raw HTML can hide a heading and add another one.
+                unset($counted[$at]);
             }
         }
 
