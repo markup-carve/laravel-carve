@@ -17,6 +17,7 @@ use MarkupCarve\Carve\Ast\Node\BlockExtension;
 use MarkupCarve\Carve\Ast\Node\Div;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\Node\Heading;
+use MarkupCarve\Carve\Ast\Node\Paragraph;
 use MarkupCarve\Carve\Carve as Engine;
 use MarkupCarve\Carve\CarveRenderError;
 use MarkupCarve\Carve\Export\ExportTarget;
@@ -399,6 +400,9 @@ class HostIntegrationTest extends TestCase
             'profile that escapes raw HTML' => [
                 "Text[^b]\n\n```=html\n<h1>x</h1>\n```\n\n= One[^a]\n\n[^a]: alpha\n\n[^b]: beta", ['profile' => 'article'], ['One[2]'],
             ],
+            'raw heading in a title' => ["Text[^b]\n\n::: note \"`<h1>Two</h1>`{=html}\"\n= One\n\n= Two[^a]\n:::" . $notes, [], ['One', 'Two[2]', 'In A[4]', 'In B']],
+            'unclosed raw heading in a title' => ["::: note \"T `<h1>`{=html}\"\n= One\n:::", [], ['One']],
+            'raw heading in a caption' => ["Text[^b]\n\n| `<h1>R</h1>`{=html} |\n^ `<h2>S</h2>`{=html}\n\n== Two[^a]" . $notes, [], ['Two[2]', 'In A[4]', 'In B']],
             'unclosed raw tags' => ["```=html\n" . str_repeat('<div ', 8000) . "\n```\n\n= One", ['headingIds' => 'keep-case'], ['One']],
             'notes of an included file' => [
                 "Text[^x]\n\n{{ part.crv }}\n\n= One[^a]\n\n[^a]: outer\n\n    = Outer\n\n[^x]: X\n\n    = In X",
@@ -420,6 +424,20 @@ class HostIntegrationTest extends TestCase
         foreach ($result->toc() as $entry) {
             self::assertStringContainsString('<h2>' . $entry['html'] . '</h2>', $result->html);
         }
+    }
+
+    public function testAHostTransformThatChangesTheOrderOfTheNotesDoesNotMixUpTheirHeadings(): void
+    {
+        $drop = new ExtensionDefinition(
+            'test.drop',
+            '1',
+            documentTransform: static fn (Document $view): Document => $view->withChildren(
+                $view->children[0] instanceof Paragraph ? array_slice($view->children, 1) : $view->children,
+            ),
+        );
+        $toc = (new CarveConverter(['headingIds' => 'off', 'extensions' => [$drop]]))
+            ->render("Draft[^b]\n\nMore[^a] and[^b]\n\n= One\n\n[^a]: alpha\n\n    = In A\n\n[^b]: beta\n\n    = In B")->toc();
+        self::assertSame(['One', 'In A', 'In B'], array_column($toc, 'html'));
     }
 
     public function testTocKeepsTheFootnoteNumbersBesideANoteThatThePageDoesNotWrite(): void

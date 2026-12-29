@@ -8,17 +8,23 @@ use Closure;
 use MarkupCarve\Carve\Ast\BlockContent;
 use MarkupCarve\Carve\Ast\Node;
 use MarkupCarve\Carve\Ast\Node\AbbreviationDef;
+use MarkupCarve\Carve\Ast\Node\Admonition;
 use MarkupCarve\Carve\Ast\Node\BlockExtension;
 use MarkupCarve\Carve\Ast\Node\CitationDefinition;
+use MarkupCarve\Carve\Ast\Node\Div;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\Node\Footnote;
 use MarkupCarve\Carve\Ast\Node\Heading;
+use MarkupCarve\Carve\Ast\Node\Image;
 use MarkupCarve\Carve\Ast\Node\InlineExtension;
 use MarkupCarve\Carve\Ast\Node\InlineFootnote;
 use MarkupCarve\Carve\Ast\Node\LinkReferenceDefinition;
+use MarkupCarve\Carve\Ast\Node\RawInline;
 use MarkupCarve\Carve\Ast\Node\Ruby;
 use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
 use MarkupCarve\Carve\Ast\Node\SnippetDefinition;
+use MarkupCarve\Carve\Ast\Node\Table;
+use MarkupCarve\Carve\Ast\Node\Text;
 use MarkupCarve\Carve\Ast\Node\Xref;
 use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Carve;
@@ -236,7 +242,7 @@ final class HeadingOutline implements ViewTransform
                 $children = $walker->children($node->withFallback([]));
             }
         }
-        foreach ($children ?? $walker->children($node) as $child) {
+        foreach ($children ?? $this->shown($node, $walker) as $child) {
             if ($child instanceof Node) {
                 $this->collect($child, $walker, $inside, $headings, $uncertain, $order);
             }
@@ -245,6 +251,29 @@ final class HeadingOutline implements ViewTransform
             $this->collectFallback($node, $walker, $host, $start, $headings, $uncertain);
         }
         $order->leave($node, $part);
+    }
+
+    /**
+     * The children in page order: the walker visits a title or the caption of a table last, and the page shows it first.
+     *
+     * @return list<\MarkupCarve\Carve\Ast\Node>
+     */
+    private function shown(Node $node, NodeWalker $walker): array
+    {
+        $children = $walker->children($node);
+        $first = match (true) {
+            $node instanceof Admonition, $node instanceof Div => $node->title ?? [],
+            $node instanceof Table => $node->caption === null ? [] : [$node->caption],
+            default => [],
+        };
+        if ($first === []) {
+            return $children;
+        }
+
+        $ids = array_flip(array_map(spl_object_id(...), $first));
+        $lead = array_filter($children, static fn (Node $child): bool => isset($ids[spl_object_id($child)]));
+
+        return [...array_values($lead), ...array_values(array_diff_key($children, $lead))];
     }
 
     /**
@@ -363,7 +392,11 @@ final class HeadingOutline implements ViewTransform
             if ($end === false) {
                 return [];
             }
-            $placed[$entry] = substr($html, $opening['end'], $end - $opening['end']);
+            $inner = substr($html, $opening['end'], $end - $opening['end']);
+            if (!$this->holds($inner, $headings[$entry])) {
+                return [];
+            }
+            $placed[$entry] = $inner;
         }
 
         return $next === count($page) ? array_filter(
@@ -371,6 +404,37 @@ final class HeadingOutline implements ViewTransform
             fn (int $at): bool => !isset($skipped[$this->pageId($headings[$at])]),
             ARRAY_FILTER_USE_KEY,
         ) : [];
+    }
+
+    /**
+     * Whether the HTML has the letters and digits of the authored text of a heading, in their order. Raw HTML can end
+     * the heading early on the page, so the text after it does not count.
+     */
+    private function holds(string $html, Heading $heading): bool
+    {
+        $plain = fn (string $text): string => (string)preg_replace('~[^\pL\pN]+~u', '', $text);
+        $page = $plain($this->decoded((string)preg_replace('~<[^<>]*>~', '', $html)));
+        $at = 0;
+        $walker = new NodeWalker($heading);
+        $nodes = array_reverse($walker->children($heading));
+        while ($nodes !== []) {
+            $node = array_pop($nodes);
+            if ($node instanceof RawInline) {
+                return true;
+            }
+            if ($node instanceof Text) {
+                $text = $plain($node->value);
+                $found = strpos($page, $text, $at);
+                if ($found === false) {
+                    return false;
+                }
+                $at = $found + strlen($text);
+            } elseif (!$node instanceof InlineFootnote && !$node instanceof InlineExtension && !$node instanceof Image) {
+                array_push($nodes, ...array_reverse($walker->children($node)));
+            }
+        }
+
+        return true;
     }
 
     /**
