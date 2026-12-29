@@ -10,13 +10,23 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Str;
+use MarkupCarve\Carve\Ast\Enum\BlockExtensionForm;
+use MarkupCarve\Carve\Ast\Node;
+use MarkupCarve\Carve\Ast\Node\BlockExtension;
+use MarkupCarve\Carve\Ast\Node\Div;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Carve as Engine;
 use MarkupCarve\Carve\CarveRenderError;
 use MarkupCarve\Carve\Export\ExportTarget;
+use MarkupCarve\Carve\Extension\Claim;
 use MarkupCarve\Carve\Extension\Details;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
+use MarkupCarve\Carve\Extension\Matcher;
 use MarkupCarve\Carve\Extension\Name;
+use MarkupCarve\Carve\Extension\Output\Element;
+use MarkupCarve\Carve\Extension\Output\OutputNode;
+use MarkupCarve\Carve\Extension\Output\Text;
+use MarkupCarve\Carve\Extension\RenderHost;
 use MarkupCarve\Carve\Extension\Spoiler;
 use MarkupCarve\Carve\Extension\Tabs;
 use MarkupCarve\LaravelCarve\Casts\AsCarve;
@@ -404,6 +414,60 @@ class HostIntegrationTest extends TestCase
             'renderers' => ['carve.details' => static fn (): string => '<h1>Own</h1>'],
         ]))->render("::: details \"More\"\n= Inside\n:::\n\n= After")->toc();
         self::assertSame(['Inside', 'After'], array_column($toc, 'html'));
+    }
+
+    #[DataProvider('renderModes')]
+    public function testAReplacedStandardRendererDoesNotMixUpTheHeadingsWithoutIds(string $mode): void
+    {
+        $own = static fn (Node $node, RenderHost $host): OutputNode => new Element('h1', [], [new Text('Own')]);
+        $definition = Details::bundle()->definitions()[0]->withRenderer($own)->withBuildTimeRenderer($own);
+        $toc = (new CarveConverter(['headingIds' => 'off', 'mode' => $mode, 'extensions' => [$definition]]))
+            ->render("::: details \"More\"\n= Inside\n:::\n\n= After")->toc();
+        self::assertSame(['Inside', 'After'], array_column($toc, 'html'));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function renderModes(): array
+    {
+        return ['interactive' => ['interactive'], 'static' => ['static']];
+    }
+
+    public function testTocKeepsAHeadingThatOnlyTheFallbackHolds(): void
+    {
+        $details = Details::bundle()->definitions()[0];
+        $definition = new ExtensionDefinition(
+            'test.box',
+            '1',
+            matcher: new Matcher(BlockExtensionForm::Div, 'box'),
+            transform: static function (Claim $claim): ?BlockExtension {
+                $node = $claim->typedNode();
+
+                return $node instanceof Div ? new BlockExtension([], 'test.box', $node->children, '1') : null;
+            },
+            renderer: static fn (Node $node, RenderHost $host): OutputNode => $host->blocks($node instanceof BlockExtension ? $node->fallback : []),
+        );
+        $source = "::: box\n= Inside\n\n::: details \"More\"\n= Deep\n:::\n:::\n\n= After";
+        foreach (['keep-case', 'off'] as $ids) {
+            $result = (new CarveConverter(['headingIds' => $ids, 'extensions' => [$definition, $details]]))->render($source);
+            self::assertSame(3, substr_count($result->html, '<h1'));
+            self::assertSame(['Inside', 'Deep', 'After'], array_column($result->toc(), 'text'));
+        }
+    }
+
+    public function testAnAuthoredHeadingWithTheClassOfALabelKeepsItsFootnoteNumber(): void
+    {
+        $source = "Text[^c]\n\n{.tabs-label}\n=== Inside[^a]\n\n:::: tabs\n::: tab \"A\"\n{.tabs-label}\n=== One[^b]\n:::\n::::\n\n[^a]: alpha\n\n[^b]: beta\n\n[^c]: gamma";
+        $result = (new CarveConverter([
+            'headingIds' => 'off',
+            'mode' => 'static',
+            'extensions' => (new ExtensionFactory())->create('tabs'),
+        ]))->render($source);
+        self::assertSame(['Inside', 'One'], array_column($result->toc(), 'text'));
+        foreach ($result->toc() as $entry) {
+            self::assertSame(1, substr_count($result->html, '>' . $entry['html'] . '</h3>'));
+        }
     }
 
     public function testTocWithoutIdsDoesNotRenderAgain(): void

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MarkupCarve\LaravelCarve\Service;
 
+use Closure;
 use MarkupCarve\Carve\Ast\BlockContent;
 use MarkupCarve\Carve\Ast\Node;
 use MarkupCarve\Carve\Ast\Node\AbbreviationDef;
@@ -22,11 +23,15 @@ use MarkupCarve\Carve\Ast\Node\SnippetDefinition;
 use MarkupCarve\Carve\Ast\Node\Xref;
 use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Carve;
+use MarkupCarve\Carve\Extension\ClosureRenderer;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
+use MarkupCarve\Carve\Extension\NodeRenderer;
+use MarkupCarve\Carve\Extension\TrustedRawRenderer;
 use MarkupCarve\Carve\Extension\ViewTransform;
 use MarkupCarve\Carve\Option\RenderMode;
 use MarkupCarve\Carve\Option\StandardRenderer;
 use MarkupCarve\Carve\Options;
+use ReflectionFunction;
 
 /**
  * The headings of one page render. Register `extension()` first, so it sees the resolved view before other transforms add
@@ -44,11 +49,15 @@ final class HeadingOutline implements ViewTransform
     private const ATTRIBUTE = '\s[^\s"=>]+(?:="[^"]*")?';
 
     /**
-     * The headings the standard renderers write for a title in a static render.
+     * The headings the standard renderers write for a title in a static render, by the class of the section they open.
      *
-     * @var string
+     * @var array<string, string>
      */
-    private const LABEL = '~^ class="(?:tabs-label|spoiler-title|code-group-label)"$~';
+    private const LABELS = [
+        'tabs-panel' => ' class="tabs-label"',
+        'spoiler-revealed' => ' class="spoiler-title"',
+        'code-group-panel' => ' class="code-group-label"',
+    ];
 
     private ?Document $view = null;
 
@@ -68,13 +77,30 @@ final class HeadingOutline implements ViewTransform
             $renderer = $single->renderers->byName[$extension->name] ?? null;
             $own = $single->mode === RenderMode::Static ? $extension->buildTimeRenderer : $extension->renderer;
             if ($renderer !== null || $own !== null) {
-                $standard = $renderer === null ? str_starts_with($extension->name, 'carve.') : $renderer instanceof StandardRenderer;
+                $standard = $renderer === null ? $this->isStandard($own) : $renderer instanceof StandardRenderer;
                 $this->renderers[$extension->name . ' ' . $extension->version] = !$standard;
             } elseif ($extension->parent !== null) {
                 // The renderer of the parent reads its slots.
                 $this->renderers[$extension->name . ' ' . $extension->version] = false;
             }
         }
+    }
+
+    /**
+     * Whether the engine defines the renderer. A definition keeps its `carve.` name when the host replaces its renderer.
+     */
+    private function isStandard(?NodeRenderer $renderer): bool
+    {
+        if ($renderer instanceof TrustedRawRenderer) {
+            $renderer = $renderer->renderer;
+        }
+        $class = $renderer === null ? null : $renderer::class;
+        if ($renderer instanceof ClosureRenderer) {
+            $callback = ((array)$renderer)["\0" . ClosureRenderer::class . "\0callback"] ?? null;
+            $class = $callback instanceof Closure ? (new ReflectionFunction($callback))->getClosureScopeClass()?->getName() : null;
+        }
+
+        return $class !== null && str_starts_with($class, 'MarkupCarve\\Carve\\');
     }
 
     public function extension(): ExtensionDefinition
@@ -171,6 +197,8 @@ final class HeadingOutline implements ViewTransform
             $inside ??= $node;
         }
         $children = null;
+        $host = null;
+        $start = count($headings);
         if ($node instanceof BlockExtension) {
             $host = $this->renderers[$node->name . ' ' . $node->version] ?? null;
             if ($host === null) {
@@ -184,6 +212,39 @@ final class HeadingOutline implements ViewTransform
             if ($child instanceof Node) {
                 $this->collect($child, $walker, $inside, $headings, $uncertain);
             }
+        }
+        if ($host === true && $node instanceof BlockExtension) {
+            $this->collectFallback($node, $walker, $start, $headings, $uncertain);
+        }
+    }
+
+    /**
+     * Adds the headings that only the fallback of an extension holds, since a renderer of the host can write either.
+     *
+     * @param \MarkupCarve\Carve\Ast\Node\BlockExtension $node
+     * @param \MarkupCarve\Carve\Ast\NodeWalker $walker
+     * @param int $start The position of the first heading of the slots.
+     * @param list<\MarkupCarve\Carve\Ast\Node\Heading> $headings
+     * @param array<int, \MarkupCarve\Carve\Ast\Node\Footnote|\MarkupCarve\Carve\Ast\Node\BlockExtension> $uncertain
+     */
+    private function collectFallback(BlockExtension $node, NodeWalker $walker, int $start, array &$headings, array &$uncertain): void
+    {
+        $key = fn (Heading $heading): string => $heading->level . ' ' . $this->id($heading) . ' ' . $this->text($heading, []);
+        $known = array_count_values(array_map($key, array_slice($headings, $start)));
+        $fallback = [];
+        $ignored = [];
+        foreach ($node->fallback as $child) {
+            $this->collect($child, $walker, $node, $fallback, $ignored);
+        }
+        foreach ($fallback as $heading) {
+            $name = $key($heading);
+            if (($known[$name] ?? 0) > 0) {
+                $known[$name]--;
+
+                continue;
+            }
+            $uncertain[count($headings)] = $node;
+            $headings[] = $heading;
         }
     }
 
@@ -282,7 +343,7 @@ final class HeadingOutline implements ViewTransform
             }
             $seen[$start] = true;
             $match = array_column($groups, 0);
-            if ($skipLabels && preg_match(self::LABEL, $match[3]) === 1) {
+            if ($skipLabels && $match[2] === 'h3' && $this->isLabel($match[1], $match[3])) {
                 continue;
             }
             $id = preg_match('~\sid="([^"]*)"~', $match[3] . $match[5] . $match[1], $found) === 1 ? $this->decoded($found[1]) : '';
@@ -290,6 +351,18 @@ final class HeadingOutline implements ViewTransform
         }
 
         return $rendered;
+    }
+
+    private function isLabel(string $section, string $heading): bool
+    {
+        preg_match('~\sclass="([^"]*)"~', $section, $class);
+        foreach (explode(' ', $class[1] ?? '') as $name) {
+            if ((self::LABELS[$name] ?? null) === $heading) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function decoded(string $html): string
