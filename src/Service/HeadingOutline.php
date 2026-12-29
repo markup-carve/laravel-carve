@@ -28,10 +28,12 @@ use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\NodeRenderer;
 use MarkupCarve\Carve\Extension\TrustedRawRenderer;
 use MarkupCarve\Carve\Extension\ViewTransform;
+use MarkupCarve\Carve\Option\HeadingIds;
 use MarkupCarve\Carve\Option\RenderMode;
 use MarkupCarve\Carve\Option\StandardRenderer;
 use MarkupCarve\Carve\Options;
 use ReflectionFunction;
+use ReflectionObject;
 
 /**
  * The headings of one page render. Register `extension()` first, so it sees the resolved view before other transforms add
@@ -89,18 +91,36 @@ final class HeadingOutline implements ViewTransform
     /**
      * Whether the engine defines the renderer. A definition keeps its `carve.` name when the host replaces its renderer.
      */
-    private function isStandard(?NodeRenderer $renderer): bool
+    private function isStandard(?object $renderer): bool
     {
-        if ($renderer instanceof TrustedRawRenderer) {
-            $renderer = $renderer->renderer;
+        while ($renderer instanceof TrustedRawRenderer || $renderer instanceof ClosureRenderer) {
+            $renderer = $renderer instanceof TrustedRawRenderer ? $renderer->renderer : $this->callback($renderer);
         }
-        $class = $renderer === null ? null : $renderer::class;
-        if ($renderer instanceof ClosureRenderer) {
-            $callback = ((array)$renderer)["\0" . ClosureRenderer::class . "\0callback"] ?? null;
-            $class = $callback instanceof Closure ? (new ReflectionFunction($callback))->getClosureScopeClass()?->getName() : null;
+        if (!$renderer instanceof Closure) {
+            return $renderer !== null && str_starts_with($renderer::class, 'MarkupCarve\\Carve\\');
+        }
+        $function = new ReflectionFunction($renderer);
+        $object = $function->getClosureThis();
+        if ($object instanceof NodeRenderer) {
+            return $this->isStandard($object);
         }
 
-        return $class !== null && str_starts_with($class, 'MarkupCarve\\Carve\\');
+        return str_starts_with($function->getClosureScopeClass()?->getName() ?? '', 'MarkupCarve\\Carve\\');
+    }
+
+    /**
+     * The closure of a renderer, which the engine keeps private.
+     */
+    private function callback(ClosureRenderer $renderer): ?Closure
+    {
+        foreach ((new ReflectionObject($renderer))->getProperties() as $property) {
+            $value = $property->getValue($renderer);
+            if ($value instanceof Closure) {
+                return $value;
+            }
+        }
+
+        return null;
     }
 
     public function extension(): ExtensionDefinition
@@ -213,39 +233,61 @@ final class HeadingOutline implements ViewTransform
                 $this->collect($child, $walker, $inside, $headings, $uncertain);
             }
         }
-        if ($host === true && $node instanceof BlockExtension) {
-            $this->collectFallback($node, $walker, $start, $headings, $uncertain);
+        if ($host !== null) {
+            $this->collectFallback($node, $walker, $host, $start, $headings, $uncertain);
         }
     }
 
     /**
-     * Adds the headings that only the fallback of an extension holds, since a renderer of the host can write either.
+     * Completes the headings of the slots from the fallback. The engine leaves a heading without its id in the slots when it
+     * is in an extension that no renderer writes. A renderer of the host can write headings that only the fallback holds.
      *
      * @param \MarkupCarve\Carve\Ast\Node\BlockExtension $node
      * @param \MarkupCarve\Carve\Ast\NodeWalker $walker
+     * @param bool $host Whether a renderer of the host writes the extension.
      * @param int $start The position of the first heading of the slots.
      * @param list<\MarkupCarve\Carve\Ast\Node\Heading> $headings
      * @param array<int, \MarkupCarve\Carve\Ast\Node\Footnote|\MarkupCarve\Carve\Ast\Node\BlockExtension> $uncertain
      */
-    private function collectFallback(BlockExtension $node, NodeWalker $walker, int $start, array &$headings, array &$uncertain): void
+    private function collectFallback(BlockExtension $node, NodeWalker $walker, bool $host, int $start, array &$headings, array &$uncertain): void
     {
-        $key = fn (Heading $heading): string => $heading->level . ' ' . $this->id($heading) . ' ' . $this->text($heading, []);
-        $known = array_count_values(array_map($key, array_slice($headings, $start)));
+        $slots = array_slice($headings, $start);
+        $unnamed = array_filter($slots, fn (Heading $heading): bool => $this->id($heading) === '');
+        if (!$host && ($unnamed === [] || $this->single->headingIds === HeadingIds::Off)) {
+            return;
+        }
         $fallback = [];
         $ignored = [];
         foreach ($node->fallback as $child) {
-            $this->collect($child, $walker, $node, $fallback, $ignored);
-        }
-        foreach ($fallback as $heading) {
-            $name = $key($heading);
-            if (($known[$name] ?? 0) > 0) {
-                $known[$name]--;
-
-                continue;
+            if ($child instanceof Node) {
+                $this->collect($child, $walker, $node, $fallback, $ignored);
             }
+        }
+        $rest = [];
+        foreach ($fallback as $heading) {
+            $rest[$this->key($heading)][] = $heading;
+        }
+        foreach (array_diff_key($slots, $unnamed) as $heading) {
+            $rest[$this->key($heading)] = array_filter(
+                $rest[$this->key($heading)] ?? [],
+                fn (Heading $other): bool => $this->id($other) !== $this->id($heading),
+            );
+        }
+        foreach ($unnamed as $at => $heading) {
+            $key = $this->key($heading);
+            if (($rest[$key] ?? []) !== []) {
+                array_splice($headings, $start + $at, 1, [array_shift($rest[$key])]);
+            }
+        }
+        foreach ($host ? array_merge(...array_values($rest)) : [] as $heading) {
             $uncertain[count($headings)] = $node;
             $headings[] = $heading;
         }
+    }
+
+    private function key(Heading $heading): string
+    {
+        return $heading->level . ' ' . $this->text($heading, []);
     }
 
     /**
