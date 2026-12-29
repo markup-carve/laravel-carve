@@ -12,6 +12,7 @@ use MarkupCarve\Carve\Ast\Node\Admonition;
 use MarkupCarve\Carve\Ast\Node\BlockExtension;
 use MarkupCarve\Carve\Ast\Node\CitationDefinition;
 use MarkupCarve\Carve\Ast\Node\Code;
+use MarkupCarve\Carve\Ast\Node\Directive;
 use MarkupCarve\Carve\Ast\Node\Div;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\Node\Footnote;
@@ -29,6 +30,7 @@ use MarkupCarve\Carve\Ast\Node\Table;
 use MarkupCarve\Carve\Ast\Node\Text;
 use MarkupCarve\Carve\Ast\Node\Xref;
 use MarkupCarve\Carve\Ast\NodeWalker;
+use MarkupCarve\Carve\Ast\Value\NodeSlots;
 use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\Extension\ClosureRenderer;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
@@ -242,9 +244,12 @@ final class HeadingOutline implements ViewTransform
             } else {
                 $inside = $host && $node instanceof BlockExtension ? $node : $inside;
                 $children = $walker->children($node->withFallback([]));
+                if ($host === false && $node->name === 'carve.tabs' && $this->single->mode !== RenderMode::Static) {
+                    $children = $this->tabs($children);
+                }
             }
         }
-        foreach ($children ?? $this->shown($node, $walker) as $child) {
+        foreach ($children ?? $this->shown($node, $walker, $order) as $child) {
             if ($child instanceof Node) {
                 $this->collect($child, $walker, $inside, $headings, $uncertain, $order);
             }
@@ -256,15 +261,37 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
-     * The children in page order: the walker visits a title or the caption of a table last, and the page shows it first.
+     * The titles of all tabs, then the tabs without them: the controls stand before the first panel on the page.
+     *
+     * @param array<\MarkupCarve\Carve\Ast\Node> $tabs
      *
      * @return list<\MarkupCarve\Carve\Ast\Node>
      */
-    private function shown(Node $node, NodeWalker $walker): array
+    private function tabs(array $tabs): array
+    {
+        $titles = [];
+        $panels = [];
+        foreach ($tabs as $tab) {
+            $slots = $tab instanceof BlockExtension ? $tab->slots->items ?? [] : [];
+            array_push($titles, ...$slots['title'] ?? []);
+            $panels[] = $tab instanceof BlockExtension ? $tab->withSlots(new NodeSlots(['title' => []] + $slots)) : $tab;
+        }
+
+        return [...$titles, ...$panels];
+    }
+
+    /**
+     * The children in page order: the walker visits a title or the caption of a table last, and the page shows it first.
+     * The directive that places the notes shows its title after its content, as the title of the notes.
+     *
+     * @return list<\MarkupCarve\Carve\Ast\Node>
+     */
+    private function shown(Node $node, NodeWalker $walker, PageOrder $order): array
     {
         $children = $walker->children($node);
         $first = match (true) {
             $node instanceof Admonition, $node instanceof Div => $node->title ?? [],
+            $node instanceof Directive => $order->places($node) ? [] : $node->title ?? [],
             $node instanceof Table => $node->caption === null ? [] : [$node->caption],
             default => [],
         };
@@ -395,7 +422,8 @@ final class HeadingOutline implements ViewTransform
                 return [];
             }
             $inner = substr($html, $opening['end'], $end - $opening['end']);
-            if (!$this->holds($inner, $headings[$entry])) {
+            $swallows = isset($page[$next]) && $page[$next]['start'] < $end && !$this->hasRaw($headings[$entry]);
+            if ($swallows || !$this->holds($inner, $headings[$entry])) {
                 return [];
             }
             $placed[$entry] = $inner;
@@ -409,12 +437,12 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
-     * Whether the HTML has the letters and digits of the authored text of a heading, in their order. Raw HTML can end
-     * the heading early on the page, so the text after its closing tag does not count. A heading without any is not certain.
+     * Whether the HTML has the authored text of a heading in its order, whitespace aside. Raw HTML can end the heading
+     * early on the page, so the text after its closing tag does not count. A heading without any text is not certain.
      */
     private function holds(string $html, Heading $heading): bool
     {
-        $plain = fn (string $text): string => (string)preg_replace('~[^\pL\pN]+~u', '', $text);
+        $plain = fn (string $text): string => (string)preg_replace('~\s+~u', '', $text);
         $page = $plain($this->decoded((string)preg_replace('~<[^<>]*>~', '', $html)));
         $at = 0;
         $compared = false;
@@ -426,8 +454,8 @@ final class HeadingOutline implements ViewTransform
                 if (preg_match('~</(?:h[1-6]|div)~', $node->value) === 1) {
                     return $compared;
                 }
-            } elseif ($node instanceof Text || $node instanceof Code || $node instanceof Math) {
-                $text = $plain($node->value);
+            } elseif ($node instanceof Text || $node instanceof Code || $node instanceof Math || $node instanceof SmartPunctuation) {
+                $text = $plain($node instanceof SmartPunctuation ? $this->text($node, []) : $node->value);
                 $compared = $compared || $text !== '';
                 $found = strpos($page, $text, $at);
                 if ($found === false) {
@@ -471,12 +499,8 @@ final class HeadingOutline implements ViewTransform
         $held = true;
         foreach ($this->single->rawHtml ? $counted : [] as $at => $inner) {
             $held = $held && $this->holds($inner, $headings[$at]);
-            foreach ((new NodeWalker($headings[$at]))->all() as $node) {
-                if ($node instanceof RawInline) {
-                    $raw[$at] = true;
-
-                    break;
-                }
+            if ($this->hasRaw($headings[$at])) {
+                $raw[$at] = true;
             }
         }
         if (!$held) {
@@ -485,6 +509,17 @@ final class HeadingOutline implements ViewTransform
         }
 
         return $counted;
+    }
+
+    private function hasRaw(Heading $heading): bool
+    {
+        foreach ((new NodeWalker($heading))->all() as $node) {
+            if ($node instanceof RawInline) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

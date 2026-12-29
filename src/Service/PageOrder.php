@@ -112,6 +112,14 @@ final class PageOrder
     }
 
     /**
+     * Whether the notes stand in the place of this directive.
+     */
+    public function places(Directive $directive): bool
+    {
+        return $directive === $this->placing;
+    }
+
+    /**
      * @return list<string|int> The position of a heading or the source of raw HTML.
      */
     public function entries(): array

@@ -368,7 +368,7 @@ class HostIntegrationTest extends TestCase
 
             return $view;
         });
-        $extensions = [$count, ...(new ExtensionFactory())->create('details')];
+        $extensions = [$count, ...(new ExtensionFactory())->create('details'), ...(new ExtensionFactory())->create('tabs')];
         $toc = (new CarveConverter($options + ['headingIds' => 'off', 'rawHtml' => true, 'extensions' => $extensions]))->render($source)->toc();
         $html = preg_replace('~<a id="[^"]*" href="#[^"]*" role="doc-noteref"><sup>(\d+)</sup></a>~', '[$1]', array_column($toc, 'html'));
         self::assertSame($entries, $html);
@@ -402,6 +402,18 @@ class HostIntegrationTest extends TestCase
             ],
             'raw heading in a title' => ["Text[^b]\n\n::: note \"`<h1>Two</h1>`{=html}\"\n= One\n\n= Two[^a]\n:::" . $notes, [], ['One', 'Two[2]', 'In A[4]', 'In B']],
             'unclosed raw heading in a title' => ["::: note \"T `<h1>`{=html}\"\n= One\n:::", [], ['One']],
+            'raw heading in the title of a directive' => ["Text[^b]\n\n::: bibliography \"T `<h2>R</h2>`{=html}\"\n= One[^a]\n:::" . $notes, [], ['One[2]', 'In A[4]', 'In B']],
+            'unclosed raw heading in the title of a directive' => ["Text[^b]\n\n::: bibliography \"T `<h1>`{=html}\"\n= One[^a]\n:::" . $notes, [], ['One[2]', 'In A[4]', 'In B']],
+            'raw heading in the title of the placed notes' => ["Text[^b]\n\n::: footnotes \"T `<h2>R</h2>`{=html}\"\n= One[^a]\n:::\n\n= Two" . $notes, [], ['One[2]', 'Two', 'In A[4]', 'In B']],
+            'raw heading in the title of a tab' => [
+                "Text[^b]\n\n:::: tabs\n::: tab \"A\"\n= One[^a]\n:::\n::: tab \"T `<h1>`{=html}\"\n= Two[^c]\n:::\n::::" . $notes, [], ['One[2]', 'Two[3]', 'In A[4]', 'In B'],
+            ],
+            'raw heading in the title of a tab in a static render' => [
+                "Text[^b]\n\n:::: tabs\n::: tab \"A\"\n= One[^a]\n:::\n::: tab \"T `<h2>R</h2>`{=html}\"\n= Two[^c]\n:::\n::::" . $notes, ['mode' => 'static'], ['One[2]', 'Two[3]', 'In A[4]', 'In B'],
+            ],
+            'punctuation and symbols' => [
+                "Text[^b]\n\n{$raw}= \"A\" & <B> -- it's C++... €[^a]" . $notes, [], ['“A” &amp; &lt;B&gt; – it’s C++… €[2]', 'In A[4]', 'In B'],
+            ],
             'raw heading in a caption' => ["Text[^b]\n\n| `<h1>R</h1>`{=html} |\n^ `<h2>S</h2>`{=html}\n\n== Two[^a]" . $notes, [], ['Two[2]', 'In A[4]', 'In B']],
             'unclosed raw tags' => ["```=html\n" . str_repeat('<div ', 8000) . "\n```\n\n= One", ['headingIds' => 'keep-case'], ['One']],
             'notes of an included file' => [
@@ -438,6 +450,11 @@ class HostIntegrationTest extends TestCase
         $toc = (new CarveConverter(['headingIds' => 'off', 'extensions' => [$drop]]))
             ->render("Draft[^b]\n\nMore[^a] and[^b]\n\n= One\n\n[^a]: alpha\n\n    = In `A`\n\n[^b]: beta\n\n    = In `B`")->toc();
         self::assertSame(['One', 'In <code>A</code>', 'In <code>B</code>'], array_column($toc, 'html'));
+        foreach ([['C++', 'C#'], ['Wait…', 'Wait –']] as [$a, $b]) {
+            $source = strtr("Draft[^b]\n\nMore[^a] and[^b]\n\n[^a]: alpha\n\n    = {$a}\n\n[^b]: beta\n\n    = {$b}", ['…' => '...', '–' => '--']);
+            $toc = (new CarveConverter(['headingIds' => 'off', 'extensions' => [$drop]]))->render($source)->toc();
+            self::assertSame([$a, $b], array_column($toc, 'html'));
+        }
     }
 
     public function testAHostTransformThatMovesHeadingsWithRawHtmlDoesNotMixThemUp(): void
