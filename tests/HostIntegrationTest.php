@@ -440,6 +440,18 @@ class HostIntegrationTest extends TestCase
         self::assertSame(['One', 'In A', 'In B'], array_column($toc, 'html'));
     }
 
+    public function testAHostTransformThatMovesHeadingsWithRawHtmlDoesNotMixThemUp(): void
+    {
+        $reverse = new ExtensionDefinition(
+            'test.reverse',
+            '1',
+            documentTransform: static fn (Document $view): Document => $view->withChildren(array_reverse($view->children)),
+        );
+        $toc = (new CarveConverter(['headingIds' => 'off', 'rawHtml' => true, 'extensions' => [$reverse]]))
+            ->render("= One `<br>`{=html}\n\n= Two `<br>`{=html}")->toc();
+        self::assertSame(['One <br>', 'Two <br>'], array_column($toc, 'html'));
+    }
+
     public function testTocKeepsTheFootnoteNumbersBesideANoteThatThePageDoesNotWrite(): void
     {
         $part = static fn (array $request): array => ['id' => $request['path'] ?? 'part.crv', 'text' => "= Part {{ \$s }}\n\n[^e]: = Hidden"];

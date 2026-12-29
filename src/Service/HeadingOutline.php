@@ -458,7 +458,22 @@ final class HeadingOutline implements ViewTransform
         $notes = strrpos($html, '<section role="doc-endnotes"');
         $found = $this->rendered($notes === false ? $html : substr($html, 0, $notes), $this->single->mode === RenderMode::Static)[''] ?? [];
 
-        return count($found) === count($positions) ? array_combine($positions, $found) : [];
+        if (count($found) !== count($positions)) {
+            return [];
+        }
+        $counted = array_combine($positions, $found);
+        foreach ($this->single->rawHtml ? $counted : [] as $at => $inner) {
+            foreach ((new NodeWalker($headings[$at]))->all() as $node) {
+                if ($node instanceof RawInline && !$this->holds($inner, $headings[$at])) {
+                    // Raw HTML can hide a heading and add another one.
+                    unset($counted[$at]);
+
+                    break;
+                }
+            }
+        }
+
+        return $counted;
     }
 
     /**
