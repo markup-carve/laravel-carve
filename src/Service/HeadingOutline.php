@@ -168,17 +168,20 @@ final class HeadingOutline implements ViewTransform
         $this->collect($view, new NodeWalker($view), null, $headings, $uncertain, $order);
         $targets = [];
         $total = [];
-        foreach ($headings as $heading) {
+        $movable = [];
+        foreach ($headings as $at => $heading) {
             $id = $this->id($heading);
             $targets[$id] ??= $this->text($heading, []);
             $pageId = $this->pageId($heading);
             $total[$pageId] = ($total[$pageId] ?? 0) + 1;
+            $movable[$pageId] = ($movable[$pageId] ?? 0) + (isset($uncertain[$at]) ? 1 : 0);
         }
         unset($targets['']);
         $rendered = $this->rendered($html);
         $placed = null;
         $definitions = null;
         $next = [];
+        $byText = [];
         $outline = [];
         foreach ($headings as $at => $heading) {
             $id = $this->pageId($heading);
@@ -188,6 +191,12 @@ final class HeadingOutline implements ViewTransform
             }
             if ($id !== '' && count($found) === $total[$id]) {
                 $position = $next[$id] = ($next[$id] ?? -1) + 1;
+                if ($movable[$id] > 1) {
+                    // A renderer of the host can swap headings that share an id.
+                    $byText[$id] ??= $this->byText($found);
+                    $key = $this->comparable($this->text($heading, $targets));
+                    $position = array_shift($byText[$id][$key]) ?? $position;
+                }
                 $inner = $found[$position];
             } else {
                 $placed ??= $this->placed($headings, $uncertain, $order, $html) ?: $this->counted($headings, $uncertain, $order, $html);
@@ -211,6 +220,32 @@ final class HeadingOutline implements ViewTransform
         }
 
         return $outline;
+    }
+
+    /**
+     * The positions of the headings of one id by their text, without note marks and section numbers.
+     *
+     * @param list<string> $found
+     *
+     * @return array<string, list<int>>
+     */
+    private function byText(array $found): array
+    {
+        $positions = [];
+        foreach ($found as $position => $html) {
+            $html = (string)preg_replace('~<a [^<>]*role="doc-noteref"[^<>]*>.*?</a>|<span class="section-number">.*?</span>~s', '', $html);
+            $positions[$this->comparable($this->decoded((string)preg_replace('~<[^<>]*>~', '', $html)))][] = $position;
+        }
+
+        return $positions;
+    }
+
+    /**
+     * A text without whitespace and quotes, whose glyphs an extension can change.
+     */
+    private function comparable(string $text): string
+    {
+        return (string)preg_replace('~[\s"\'\p{Pi}\p{Pf}\x{201A}\x{201E}]+~u', '', $text);
     }
 
     /**
