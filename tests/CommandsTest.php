@@ -12,6 +12,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Output\ConsoleOutput;
 use Symfony\Component\Console\Output\StreamOutput;
+use Symfony\Component\Process\Process;
 
 class CommandsTest extends TestCase
 {
@@ -314,9 +315,11 @@ class CommandsTest extends TestCase
             $script,
             dirname(__DIR__) . '/vendor/autoload.php',
         ];
-        exec(implode(' ', array_map('escapeshellarg', $command)) . ' 2>&1', $lines, $status);
+        // No shell: escapeshellarg() drops the "é" under LC_CTYPE=C and changes quotes on Windows.
+        $process = new Process($command);
+        $status = $process->run();
 
-        $printed = implode("\n", $lines);
+        $printed = $process->getOutput() . $process->getErrorOutput();
         self::assertSame(0, $status, $printed);
         self::assertStringStartsWith('polyfill a.html:1:10: warning', $printed);
         self::assertStringContainsString("\na.html:1:40010: warning", $printed);

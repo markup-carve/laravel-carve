@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MarkupCarve\LaravelCarve\Tests;
 
+use InvalidArgumentException;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\Value\IncludeNodeOptions;
 use MarkupCarve\Carve\Include\IncludeFailure;
@@ -35,6 +36,19 @@ final class Engine021Test extends TestCase
         $converter = new CarveConverter(['includes' => ['resolver' => $resolver]]);
 
         self::assertSame('<p>First</p>', $converter->toHtml('{{ page.crv }}'));
+    }
+
+    #[Test]
+    public function testTheIncludeCountLimitReachesTheEngine(): void
+    {
+        $resolver = static fn (IncludeRequest $request): IncludeResponse => new IncludeResponse('Text', $request->path);
+        $source = "{{ a.crv }}\n\n{{ b.crv }}\n";
+        $render = static fn (array $limits): string => (new CarveConverter(['includes' => ['resolver' => $resolver] + $limits]))->toHtml($source);
+
+        self::assertSame(2, substr_count($render([]), '<p>Text</p>'));
+        self::assertSame(1, substr_count($render(['count' => 1]), '<p>Text</p>'));
+        $this->expectException(InvalidArgumentException::class);
+        $render(['count' => '1']);
     }
 
     #[Test]

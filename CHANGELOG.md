@@ -2,6 +2,12 @@
 
 ## 0.2.5 - 2026-12-30
 
+### Breaking
+
+- Require carve-php 0.2.4 (#105):
+  - A render reads at most 1,000 includes; further ones stay in the output as written. Split larger documents.
+  - Lint reports the separator row of a pasted Markdown table (`markdown-table-separator-row`), so `ValidCarve` with `lint()` or `strict()` can refuse text it accepted before. The rule can be turned off in `carve.lint.rules`.
+
 ### Fixes
 
 - List a heading inside a `details`, `spoiler` or `tabs` container once in `toc()`. Headings that share an id keep their own HTML when an app renderer reorders them (#103, #106).
@@ -19,6 +25,7 @@
 ### Improvements
 
 - Add an id prefix per render call, for pages that show several texts: the last argument of `@carve`, `@carveRaw`, the facade and the `Str` macros, and `id-prefix` on `<x-carve>`. Footnote and heading ids then stay unique (#101).
+- Accept `table_chart` in the `extensions` setting. It draws a chart from a table with a `chart` attribute and comes with carve-php 0.2.4 (#105).
 
 ## 0.2.4 - 2026-12-19
 

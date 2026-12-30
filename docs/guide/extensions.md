@@ -31,6 +31,7 @@ Options are the parameters of the carve-php factory each name calls, written in 
 | `link_policy` | `Navigation::linkPolicy()` | `allowed_schemes`, `denied_schemes`, `allowed_domains`, `denied_domains`, `allow_external`, `allow_internal`, `rel`, `base_host` |
 | `table_of_contents` | `Navigation::tableOfContents()` | `min_level`, `max_level`, `list_type`, `css_class`, `position`, `collapsible`, `summary`, `open` |
 | `toc_placement` | `Navigation::tocPlacement()` | none |
+| `table_chart` | `TableChart::bundle()` | `table` (`visible` or `details`), `summary` |
 | `citations` | `Citations::bundle()` | `mode`, `bibliography` |
 | `code_callouts`, `details`, `glossary`, `list_table`, `semantic_span`, `spoiler` | `<Extension>::bundle()` | none |
 | `code_group` | `CodeGroup::bundle()` | `mode`, `wrapper_class`, `panel_class`, `label_class`, `radio_class`, `id_prefix`, `group_label` |
