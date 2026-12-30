@@ -168,17 +168,22 @@ final class HeadingOutline implements ViewTransform
         $this->collect($view, new NodeWalker($view), null, $headings, $uncertain, $order);
         $targets = [];
         $total = [];
-        foreach ($headings as $heading) {
+        $movable = [];
+        $sharing = [];
+        foreach ($headings as $at => $heading) {
             $id = $this->id($heading);
             $targets[$id] ??= $this->text($heading, []);
             $pageId = $this->pageId($heading);
             $total[$pageId] = ($total[$pageId] ?? 0) + 1;
+            $movable[$pageId] = ($movable[$pageId] ?? 0) + (isset($uncertain[$at]) ? 1 : 0);
+            $sharing[$pageId][] = $heading;
         }
         unset($targets['']);
         $rendered = $this->rendered($html);
         $placed = null;
         $definitions = null;
         $next = [];
+        $matched = [];
         $outline = [];
         foreach ($headings as $at => $heading) {
             $id = $this->pageId($heading);
@@ -188,6 +193,11 @@ final class HeadingOutline implements ViewTransform
             }
             if ($id !== '' && count($found) === $total[$id]) {
                 $position = $next[$id] = ($next[$id] ?? -1) + 1;
+                if ($movable[$id] > 1) {
+                    // A renderer of the host can swap headings that share an id.
+                    $matched[$id] ??= $this->matched($sharing[$id], $targets, $found);
+                    $position = $matched[$id][$position] ?? $position;
+                }
                 $inner = $found[$position];
             } else {
                 $placed ??= $this->placed($headings, $uncertain, $order, $html) ?: $this->counted($headings, $uncertain, $order, $html);
@@ -211,6 +221,45 @@ final class HeadingOutline implements ViewTransform
         }
 
         return $outline;
+    }
+
+    /**
+     * The place on the page of each heading that shares an id, by its text without note marks. Empty unless every heading
+     * has a place of its own: a heading with an image or math reads differently on the page.
+     *
+     * @param list<\MarkupCarve\Carve\Ast\Node\Heading> $headings
+     * @param array<string, string> $targets
+     * @param list<string> $found
+     *
+     * @return list<int>
+     */
+    private function matched(array $headings, array $targets, array $found): array
+    {
+        $places = [];
+        foreach ($found as $position => $html) {
+            $html = (string)preg_replace('~<a [^<>]*role="doc-noteref"[^<>]*>.*?</a>~s', '', $html);
+            $places[$this->comparable($this->decoded((string)preg_replace('~<[^<>]*>~', '', $html)))][] = $position;
+        }
+        $next = [];
+        $matched = [];
+        foreach ($headings as $heading) {
+            $key = $this->comparable($this->text($heading, $targets));
+            $nth = $next[$key] = ($next[$key] ?? -1) + 1;
+            if (!isset($places[$key][$nth])) {
+                return [];
+            }
+            $matched[] = $places[$key][$nth];
+        }
+
+        return $matched;
+    }
+
+    /**
+     * A text without whitespace and quotes, whose glyphs an extension can change.
+     */
+    private function comparable(string $text): string
+    {
+        return (string)preg_replace('~[\s"\'\p{Pi}\p{Pf}\x{201A}\x{201E}]+~u', '', $text);
     }
 
     /**

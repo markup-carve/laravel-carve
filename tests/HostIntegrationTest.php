@@ -18,6 +18,7 @@ use MarkupCarve\Carve\Ast\Node\Div;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\Node\Heading;
 use MarkupCarve\Carve\Ast\Node\Paragraph;
+use MarkupCarve\Carve\Ast\Value\NodeSlots;
 use MarkupCarve\Carve\Carve as Engine;
 use MarkupCarve\Carve\CarveRenderError;
 use MarkupCarve\Carve\Export\ExportTarget;
@@ -786,5 +787,45 @@ class HostIntegrationTest extends TestCase
         );
         file_put_contents($directory . '/later.crv', "Arrived.\n");
         self::assertStringContainsString('Arrived.', $converter->toHtmlFile($directory . '/docs/main.crv'));
+    }
+
+    public function testTocDoesNotMixUpHeadingsThatARendererReorders(): void
+    {
+        $extension = new ExtensionDefinition(
+            'test.reverse',
+            '1',
+            ['body'],
+            matcher: new Matcher(BlockExtensionForm::Div, 'reverse'),
+            transform: static function (Claim $claim): ?BlockExtension {
+                $div = $claim->typedNode();
+                $body = $div instanceof Div ? $div->children : [];
+                $body = array_values(array_filter($body, static fn (object $child): bool => $child instanceof Node));
+
+                return $div instanceof Div ? new BlockExtension([], 'test.reverse', [], '1', slots: new NodeSlots(['body' => $body])) : null;
+            },
+            renderer: static fn (Node $node, RenderHost $host): OutputNode => $host->blocks(array_reverse(array_values(array_filter(
+                $node instanceof BlockExtension ? $node->slots->items['body'] ?? [] : [],
+                static fn (Node $child): bool => $child instanceof BlockContent,
+            )))),
+        );
+        foreach (["= A\n\n== B", "{#i}\n= A\n\n{#i}\n== AB\n\n{#i}\n== B"] as $source) {
+            $toc = (new CarveConverter(['headingIds' => 'off', 'extensions' => [$extension]]))->render("::: reverse\n{$source}\n:::\n\n{#i}\n= After")->toc();
+            self::assertSame(array_column($toc, 'text'), array_column($toc, 'html'));
+            self::assertSame(['After'], array_slice(array_column($toc, 'text'), -1));
+        }
+        $source = "Text[^b]\n\n::: reverse\n{#i}\n= A[^a]\n:::\n\n{#i}\n= After\n\n[^a]: alpha\n\n[^b]: beta";
+        $toc = (new CarveConverter(['extensions' => [$extension]]))->render($source)->toc();
+        self::assertStringContainsString('<sup>2</sup>', $toc[0]['html'] ?? '');
+        self::assertSame('After', $toc[1]['html'] ?? '');
+        $source = "Text[^b]\n\n::: reverse\n{#i}\n= A[^a]\n\n{#i}\n= See </#Zed>\n:::\n\n= Zed\n\n[^a]: alpha\n\n[^b]: beta";
+        $toc = (new CarveConverter(['extensions' => [$extension]]))->render($source)->toc();
+        self::assertSame(['A', 'See Zed', 'Zed'], array_column($toc, 'text'));
+        self::assertStringContainsString('<sup>2</sup>', $toc[0]['html'] ?? '');
+        self::assertSame('See <a href="#Zed">Zed</a>', $toc[1]['html'] ?? '');
+        // Without a place for each heading, the order on the page decides.
+        $toc = (new CarveConverter(['extensions' => [$extension]]))->render("::: reverse\n{#i}\n= A x\n\n{#i}\n= A $`x`\n:::")->toc();
+        self::assertCount(2, array_unique(array_column($toc, 'html')));
+        $links = (new ExtensionFactory())->create('heading_permalinks');
+        self::assertCount(2, (new CarveConverter(['extensions' => [$extension, ...$links]]))->render("::: reverse\n{#i}\n= A\n\n{#i}\n= B\n:::")->toc());
     }
 }
