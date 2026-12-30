@@ -169,19 +169,21 @@ final class HeadingOutline implements ViewTransform
         $targets = [];
         $total = [];
         $movable = [];
+        $sharing = [];
         foreach ($headings as $at => $heading) {
             $id = $this->id($heading);
             $targets[$id] ??= $this->text($heading, []);
             $pageId = $this->pageId($heading);
             $total[$pageId] = ($total[$pageId] ?? 0) + 1;
             $movable[$pageId] = ($movable[$pageId] ?? 0) + (isset($uncertain[$at]) ? 1 : 0);
+            $sharing[$pageId][] = $heading;
         }
         unset($targets['']);
         $rendered = $this->rendered($html);
         $placed = null;
         $definitions = null;
         $next = [];
-        $byText = [];
+        $matched = [];
         $outline = [];
         foreach ($headings as $at => $heading) {
             $id = $this->pageId($heading);
@@ -193,9 +195,8 @@ final class HeadingOutline implements ViewTransform
                 $position = $next[$id] = ($next[$id] ?? -1) + 1;
                 if ($movable[$id] > 1) {
                     // A renderer of the host can swap headings that share an id.
-                    $byText[$id] ??= $this->byText($found);
-                    $key = $this->comparable($this->text($heading, $targets));
-                    $position = array_shift($byText[$id][$key]) ?? $position;
+                    $matched[$id] ??= $this->matched($sharing[$id], $targets, $found);
+                    $position = $matched[$id][$position] ?? $position;
                 }
                 $inner = $found[$position];
             } else {
@@ -223,21 +224,34 @@ final class HeadingOutline implements ViewTransform
     }
 
     /**
-     * The positions of the headings of one id by their text, without note marks and section numbers.
+     * The place on the page of each heading that shares an id, by its text without note marks. Empty unless every heading
+     * has a place of its own: a heading with an image or math reads differently on the page.
      *
+     * @param list<\MarkupCarve\Carve\Ast\Node\Heading> $headings
+     * @param array<string, string> $targets
      * @param list<string> $found
      *
-     * @return array<string, list<int>>
+     * @return list<int>
      */
-    private function byText(array $found): array
+    private function matched(array $headings, array $targets, array $found): array
     {
-        $positions = [];
+        $places = [];
         foreach ($found as $position => $html) {
-            $html = (string)preg_replace('~<a [^<>]*role="doc-noteref"[^<>]*>.*?</a>|<span class="section-number">.*?</span>~s', '', $html);
-            $positions[$this->comparable($this->decoded((string)preg_replace('~<[^<>]*>~', '', $html)))][] = $position;
+            $html = (string)preg_replace('~<a [^<>]*role="doc-noteref"[^<>]*>.*?</a>~s', '', $html);
+            $places[$this->comparable($this->decoded((string)preg_replace('~<[^<>]*>~', '', $html)))][] = $position;
+        }
+        $next = [];
+        $matched = [];
+        foreach ($headings as $heading) {
+            $key = $this->comparable($this->text($heading, $targets));
+            $nth = $next[$key] = ($next[$key] ?? -1) + 1;
+            if (!isset($places[$key][$nth])) {
+                return [];
+            }
+            $matched[] = $places[$key][$nth];
         }
 
-        return $positions;
+        return $matched;
     }
 
     /**

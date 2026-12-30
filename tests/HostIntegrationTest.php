@@ -822,5 +822,10 @@ class HostIntegrationTest extends TestCase
         self::assertSame(['A', 'See Zed', 'Zed'], array_column($toc, 'text'));
         self::assertStringContainsString('<sup>2</sup>', $toc[0]['html'] ?? '');
         self::assertSame('See <a href="#Zed">Zed</a>', $toc[1]['html'] ?? '');
+        // Without a place for each heading, the order on the page decides.
+        $toc = (new CarveConverter(['extensions' => [$extension]]))->render("::: reverse\n{#i}\n= A x\n\n{#i}\n= A $`x`\n:::")->toc();
+        self::assertCount(2, array_unique(array_column($toc, 'html')));
+        $links = (new ExtensionFactory())->create('heading_permalinks');
+        self::assertCount(2, (new CarveConverter(['extensions' => [$extension, ...$links]]))->render("::: reverse\n{#i}\n= A\n\n{#i}\n= B\n:::")->toc());
     }
 }
