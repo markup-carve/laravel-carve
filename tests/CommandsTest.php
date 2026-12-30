@@ -125,7 +125,7 @@ class CommandsTest extends TestCase
             self::assertSame([0, $converted, $path . $loss], $this->convert(['path' => $path]));
 
             self::assertSame(0, Artisan::call('carve:convert', ['path' => $path, '--output' => $dir . '/out.crv']));
-            self::assertStringContainsString($path . $loss, Artisan::output());
+            self::assertStringContainsString(rtrim($path . $loss), Artisan::output());
             self::assertSame($converted, file_get_contents($dir . '/out.crv'));
         } finally {
             foreach (glob($dir . '/*') ?: [] as $file) {
@@ -144,6 +144,51 @@ class CommandsTest extends TestCase
             [$status, , $errors] = $this->convert(['path' => $file, '--from' => 'html']);
             self::assertSame(0, $status);
             self::assertStringEndsWith($file . ": 3 more not shown\n", $errors);
+        } finally {
+            unlink($file);
+        }
+    }
+
+    public function testConvertKeepsTheLossesOutOfADocumentWrittenToABuffer(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'carve-import-');
+        self::assertNotFalse($file);
+        file_put_contents($file, '<p>a</p><script>x()</script>');
+        try {
+            self::assertSame(0, Artisan::call('carve:convert', ['path' => $file, '--from' => 'html']));
+            self::assertSame("a\n", Artisan::output());
+        } finally {
+            unlink($file);
+        }
+    }
+
+    public function testConvertPrintsOneLinePerLossForAFileNameWithALineBreak(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            self::markTestSkipped('Windows file names have no line breaks.');
+        }
+        $file = sys_get_temp_dir() . '/carve-' . bin2hex(random_bytes(6)) . "\nb.html";
+        file_put_contents($file, '<script>x()</script>');
+        try {
+            [, , $errors] = $this->convert(['path' => $file]);
+            self::assertStringContainsString('\\x0Ab.html:1:1: warning', $errors);
+            self::assertSame(1, substr_count($errors, "\n"));
+        } finally {
+            unlink($file);
+        }
+    }
+
+    public function testConvertIndexesNoLinesForAnImportWithoutLosses(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'carve-import-');
+        self::assertNotFalse($file);
+        file_put_contents($file, str_repeat("\n", 1_000_000) . '<p>a</p>');
+        try {
+            $before = memory_get_usage();
+            memory_reset_peak_usage();
+            self::assertSame(0, Artisan::call('carve:convert', ['path' => $file, '--from' => 'html']));
+            // The line index alone takes 16 MiB.
+            self::assertLessThan(14 * 1024 * 1024, memory_get_peak_usage() - $before);
         } finally {
             unlink($file);
         }
@@ -188,14 +233,14 @@ class CommandsTest extends TestCase
 
             protected function doWrite(string $message, bool $newline): void
             {
-                fwrite($this->stream, $message . ($newline ? PHP_EOL : ''));
+                fwrite($this->stream, $message . ($newline ? "\n" : ''));
             }
         };
         $output->setErrorOutput($errors);
         $status = Artisan::call('carve:convert', $arguments, $output);
         rewind($stream);
 
-        return [$status, (string)stream_get_contents($stream), $errors->fetch()];
+        return [$status, (string)stream_get_contents($stream), str_replace(PHP_EOL, "\n", $errors->fetch())];
     }
 
     public function testConvertCommandImportsGitHubFlavoredMarkdown(): void
