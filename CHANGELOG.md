@@ -1,11 +1,31 @@
 # Changelog
 
-## Unreleased
+## 0.2.5 - 2026-12-30
+
+### Breaking
+
+- Require carve-php 0.2.4 (#105):
+  - A render reads at most 1,000 includes; further ones stay in the output as written. Split larger documents.
+  - Lint reports the separator row of a pasted Markdown table (`markdown-table-separator-row`), so `ValidCarve` with `lint()` or `strict()` can refuse text it accepted before. The rule can be turned off in `carve.lint.rules`.
 
 ### Fixes
 
-- List a heading inside a `details`, `spoiler` or `tabs` container once in `toc()`. With heading ids off, its entry and those after it now keep the footnote numbers of the page (#100).
-- Keep the footnote numbers of the page in `toc()` for a heading inside a footnote, beside raw HTML headings or with inline raw HTML when heading ids are off, and for one whose id raw HTML repeats. The entries are read from the page instead of each being rendered with all definitions. A heading is still rendered on its own when a host renderer writes its container or raw HTML headings are not where the outline expects them. An entry read this way is no longer listed when its footnote has no reference and so is not on the page (#99).
+- List a heading inside a `details`, `spoiler` or `tabs` container once in `toc()`. Headings that share an id keep their own HTML when an app renderer reorders them (#103, #106).
+- Read `toc()` entries from the rendered page, so footnote numbers, section numbers, cross-references and ids match it, also with heading ids off, beside raw HTML and inside footnotes. A heading the profile does not allow has no entry. Inside an extension whose renderer the app replaced, note numbers can still start again at 1 when heading ids are off (#97, #101, #104).
+- Throw `CarveRenderError` for every render loss under `strict_losses`. Some renders returned an empty page instead (#97).
+- Text, Markdown and ANSI exports follow the profile and the exporters of its extensions. The `comment` profile no longer expands includes in an export, and Markdown exports write `social` links (#97).
+- Refuse the first cycle of a file that includes itself, which was printed twice, and ask an include resolver once per request in a render (#97).
+- Reading an `AsCarve` attribute always uses the profile of the attribute, also after an object was assigned to it. Serializing a Tiptap column keeps empty JSON objects (#97).
+- `carve:fmt`, `carve:convert` and `carve:render` keep text such as `<info>` in their output (#97).
+- `carve:convert` prints a warning on the error output for content that Carve could not keep, such as a dropped `<script>`. The exit code stays 0, and `Carve::importResult()` returns the same diagnostics (#105).
+- Keep the indentation of the first line in an `<x-carve>` slot (#97).
+- Count warning columns in characters instead of bytes, place warnings of an included text in that text, and report the number of suppressed warnings (#97).
+- Accept cases of the `Name` enum in the `extensions` setting (#97).
+
+### Improvements
+
+- Add an id prefix per render call, for pages that show several texts: the last argument of `@carve`, `@carveRaw`, the facade and the `Str` macros, and `id-prefix` on `<x-carve>`. Footnote and heading ids then stay unique (#101).
+- Accept `table_chart` in the `extensions` setting. It draws a chart from a table with a `chart` attribute and comes with carve-php 0.2.4 (#105).
 
 ## 0.2.4 - 2026-12-19
 

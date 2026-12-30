@@ -6,7 +6,7 @@ The bridge reads the schema of the Carve Tiptap kit in carve-grammars and the co
 
 ## Editor JSON from older and newer kits
 
-carve-grammars 0.2.9 changes the JSON the kit saves: comments, raw blocks and frontmatter keep their text in a `value` attribute instead of node content, and a figure's image line is a `carveMedia` node. laravel-carve requires carve-php 0.2.3, the first bridge that reads this shape. It still reads columns saved by older kits, so stored rows need no migration for rendering, exports or lint.
+carve-grammars 0.2.9 changes the JSON the kit saves: comments, raw blocks and frontmatter keep their text in a `value` attribute instead of node content, and a figure's image line is a `carveMedia` node. The bridge reads this shape since carve-php 0.2.3. It still reads columns saved by older kits, so stored rows need no migration for rendering, exports or lint.
 
 `fromCarve()` builds the older shape, which kit 0.2.9 converts when it loads the content into an editor. JSON that goes somewhere other than an editor's content, such as a collaborative document, can be converted on the client with the kit's `migrateProseMirrorJson`:
 

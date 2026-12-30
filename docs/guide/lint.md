@@ -2,6 +2,8 @@
 
 `carve:lint`, `Carve::lint()`, `ValidCarve::lint()` and the Tiptap `lint()` methods run the carve-php rule catalog. Some rules are off unless you turn them on, such as the Djot migration rules and the eight style rules that carve-php 0.2.3 turned off: `block-opener-overindented`, `fence-closer-indented`, `figure-group-single-panel`, `heading-marker-mixed`, `list-item-block-overindented`, `plus-attach`, `slash-emphasis-across-lines` and `table-column-arity`. Any rule can be turned off.
 
+carve-php 0.2.4 adds `markdown-table-separator-row`, which is on by default. It reports the `|---|---|` row of a pasted Markdown table, so `ValidCarve` with `lint()` or `strict()` refuses such text. Set the rule to `'off'` to accept it.
+
 ## Configuration
 
 `carve.lint.rules` maps rule ids to `'on'` or `'off'` (`true`, `false` and `RuleState` cases work too). It applies to every lint entry point:

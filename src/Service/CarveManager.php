@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Carve;
+use MarkupCarve\Carve\Import\ImportResult;
 use MarkupCarve\Carve\Include\FileResolver;
 use MarkupCarve\Carve\Option\ImportFormat;
 use MarkupCarve\Carve\Option\Includes;
@@ -205,12 +206,20 @@ class CarveManager
             throw new InvalidArgumentException(sprintf('Markdown flavor must be "markdown" or "gfm", not "%s".', $flavor));
         }
 
-        return Carve::importDocument($source, host: new PhpImport(ImportFormat::from($flavor)))->source;
+        return $this->importResult($source, ImportFormat::from($flavor))->source;
     }
 
     public function fromHtml(string $source): string
     {
-        return Carve::importDocument($source, host: new PhpImport(ImportFormat::Html))->source;
+        return $this->importResult($source, ImportFormat::Html)->source;
+    }
+
+    /**
+     * The converted `source` with the `diagnostics` of the import, which name what Carve could not keep.
+     */
+    public function importResult(string $source, ImportFormat $format): ImportResult
+    {
+        return Carve::importDocument($source, host: new PhpImport($format));
     }
 
     /**

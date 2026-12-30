@@ -81,17 +81,17 @@ class LintRulesTest extends TestCase
     public function testConfiguredRulesReachEveryLintEntryPoint(): void
     {
         self::assertSame([], $this->codes(Carve::lint(self::MIXED)));
-        $html = app(TiptapConverter::class)->fromCarve("Some <b>x</b>\n");
-        self::assertSame(['bare-html-tag'], $this->codes(app(TiptapConverter::class)->lint($html)));
+        $json = app(TiptapConverter::class)->fromCarve("= A\n\n=== B\n");
+        self::assertSame(['heading-level-skip'], $this->codes(app(TiptapConverter::class)->lint($json)));
 
-        $this->configure(['heading-marker-mixed' => 'on', 'bare-html-tag' => 'off']);
+        $this->configure(['heading-marker-mixed' => 'on', 'heading-level-skip' => 'off']);
 
-        self::assertSame(['heading-marker-mixed'], $this->codes(Carve::lint(self::MIXED . "\nSome <b>x</b>\n")));
+        self::assertSame(['heading-marker-mixed'], $this->codes(Carve::lint(self::MIXED . "\n==== C\n")));
         self::assertSame([], $this->codes(Carve::lint(self::MIXED, null, null, ['heading-marker-mixed' => 'off'])));
         self::assertSame([], $this->codes(Carve::lint(self::MIXED, rules: ['heading-marker-mixed' => 'off'])));
-        self::assertSame([], $this->codes(app(TiptapConverter::class)->lint($html)));
-        self::assertSame(['bare-html-tag'], $this->codes(app(TiptapConverter::class)->lint($html, rules: ['bare-html-tag' => 'on'])));
-        self::assertSame(['bare-html-tag'], $this->codes(CarveDocument::from($html)->lint(['bare-html-tag' => 'on'])));
+        self::assertSame([], $this->codes(app(TiptapConverter::class)->lint($json)));
+        self::assertSame(['heading-level-skip'], $this->codes(app(TiptapConverter::class)->lint($json, rules: ['heading-level-skip' => 'on'])));
+        self::assertSame(['heading-level-skip'], $this->codes(CarveDocument::from($json)->lint(['heading-level-skip' => 'on'])));
         self::assertFalse(Validator::make(['body' => self::MIXED], ['body' => [(new ValidCarve())->lint()]])->passes());
     }
 

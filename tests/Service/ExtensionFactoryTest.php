@@ -230,6 +230,11 @@ class ExtensionFactoryTest extends TestCase
             (new CarveConverter(['extensions' => $this->factory->create(['type' => 'table_of_contents', 'max_level' => 2])]))
                 ->toHtml("# One\n\n## Two\n"),
         );
+        $chart = $render(
+            ['type' => 'table_chart', 'table' => 'details', 'summary' => 'Numbers'],
+            "{chart=bar}\n|= Name |= Qty |\n| A | 1 |\n",
+        );
+        self::assertStringContainsString('<summary>Numbers</summary>', $chart);
         self::assertStringContainsString('<img', $render('img_fence', "```img\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n```\n"));
     }
 

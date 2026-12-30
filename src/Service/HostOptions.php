@@ -232,14 +232,16 @@ final readonly class HostOptions
         $depth = $value['depth'] ?? null;
         $bytes = $value['bytes'] ?? null;
         $maxDiagnostics = $value['maxDiagnostics'] ?? null;
+        $count = $value['count'] ?? null;
         if (
             ($file !== null && !is_string($file)) || ($depth !== null && !is_int($depth))
             || ($bytes !== null && !is_int($bytes)) || ($maxDiagnostics !== null && !is_int($maxDiagnostics))
+            || ($count !== null && !is_int($count))
         ) {
             throw new InvalidArgumentException('Carve include limits and file must have their typed values.');
         }
 
-        return new Includes($resolver, $file, $depth, $bytes, $maxDiagnostics);
+        return new Includes($resolver, $file, $depth, $bytes, $maxDiagnostics, $count);
     }
 
     private function renderers(): Renderers
