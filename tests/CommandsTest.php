@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace MarkupCarve\LaravelCarve\Tests;
 
 use Illuminate\Support\Facades\Artisan;
+use MarkupCarve\Carve\Option\ImportFormat;
+use MarkupCarve\LaravelCarve\Commands\ImportLosses;
+use MarkupCarve\LaravelCarve\Service\CarveManager;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Output\ConsoleOutput;
@@ -232,6 +235,38 @@ class CommandsTest extends TestCase
             self::assertSame(['1:9', '1:27', '3:10', '4:1'], $matches[1]);
         } finally {
             unlink($file);
+        }
+    }
+
+    public function testConvertCopiesNoLongLineToPlaceALoss(): void
+    {
+        $source = '<p>' . str_repeat('é', 2_000_000) . '</p><script>x</script>';
+        $result = app(CarveManager::class)->importResult($source, ImportFormat::Html);
+        $output = new BufferedOutput();
+        $before = memory_get_usage();
+        memory_reset_peak_usage();
+        ImportLosses::write($output, $result, 'a.html', $source, true, false);
+
+        self::assertLessThan(1024 * 1024, memory_get_peak_usage() - $before);
+        self::assertStringStartsWith('a.html:1:2000008: warning', $output->fetch());
+    }
+
+    public function testConvertPlacesLossesUnderEverySubstituteCharacter(): void
+    {
+        // The long run puts the end of a counted piece inside a character.
+        $source = '<p>ab' . str_repeat('😀', 50_000) . "\xFF\xE2\x82</p><script>x</script>";
+        $result = app(CarveManager::class)->importResult($source, ImportFormat::Html);
+        $previous = mb_substitute_character();
+        try {
+            foreach ([0x3F, 'none', 'long', 'entity'] as $character) {
+                mb_substitute_character($character);
+                $output = new BufferedOutput();
+                ImportLosses::write($output, $result, 'a.html', $source, true, false);
+                self::assertStringStartsWith('a.html:1:50012: warning', $output->fetch());
+                self::assertSame($character, mb_substitute_character());
+            }
+        } finally {
+            mb_substitute_character($previous);
         }
     }
 
