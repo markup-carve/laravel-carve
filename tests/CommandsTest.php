@@ -182,8 +182,11 @@ class CommandsTest extends TestCase
     {
         $file = tempnam(sys_get_temp_dir(), 'carve-import-');
         self::assertNotFalse($file);
-        file_put_contents($file, str_repeat("\n", 1_000_000) . '<p>a</p>');
+        file_put_contents($file, '<p>a</p>');
         try {
+            // The first import loads the classes of the importer.
+            Artisan::call('carve:convert', ['path' => $file, '--from' => 'html']);
+            file_put_contents($file, str_repeat("\n", 1_000_000) . '<p>a</p>');
             $before = memory_get_usage();
             memory_reset_peak_usage();
             self::assertSame(0, Artisan::call('carve:convert', ['path' => $file, '--from' => 'html']));
