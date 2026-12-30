@@ -197,6 +197,44 @@ class CommandsTest extends TestCase
         }
     }
 
+    public function testConvertIndexesNoLinesForAPositionedLoss(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'carve-import-');
+        self::assertNotFalse($file);
+        $loss = '<p>Hi</p><script>x</script>';
+        file_put_contents($file, $loss);
+        try {
+            // The first import loads the classes of the importer.
+            $this->convert(['path' => $file, '--from' => 'html']);
+            file_put_contents($file, $loss . str_repeat("\n", 1_000_000) . $loss);
+            $before = memory_get_usage();
+            memory_reset_peak_usage();
+            [$status, , $errors] = $this->convert(['path' => $file, '--from' => 'html']);
+            // The line index alone takes 16 MiB.
+            self::assertLessThan(14 * 1024 * 1024, memory_get_peak_usage() - $before);
+            self::assertSame(0, $status);
+            self::assertStringContainsString($file . ':1:10: warning', $errors);
+            self::assertStringContainsString($file . ':1000001:10: warning', $errors);
+        } finally {
+            unlink($file);
+        }
+    }
+
+    public function testConvertPlacesLossesAsTheEngineDoes(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'carve-import-');
+        self::assertNotFalse($file);
+        $loss = '<script>x</script>';
+        file_put_contents($file, "\u{FEFF}<p>é</p>{$loss}{$loss}\r\n\n<p>😀\xFF</p>{$loss}\n{$loss}");
+        try {
+            [, , $errors] = $this->convert(['path' => $file, '--from' => 'html']);
+            preg_match_all('/:(\d+:\d+): warning/', $errors, $matches);
+            self::assertSame(['1:9', '1:27', '3:10', '4:1'], $matches[1]);
+        } finally {
+            unlink($file);
+        }
+    }
+
     public function testConvertPrintsNoWarningForAnImportWithoutLosses(): void
     {
         $file = tempnam(sys_get_temp_dir(), 'carve-import-');
