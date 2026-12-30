@@ -4,7 +4,7 @@
 
 ### Fixes
 
-- List a heading inside a `details`, `spoiler` or `tabs` container once in `toc()` (#103).
+- List a heading inside a `details`, `spoiler` or `tabs` container once in `toc()`. Headings that share an id keep their own HTML when an app renderer reorders them (#103, #106).
 - Read `toc()` entries from the rendered page, so footnote numbers, section numbers, cross-references and ids match it, also with heading ids off, beside raw HTML and inside footnotes. A heading the profile does not allow has no entry. Inside an extension whose renderer the app replaced, note numbers can still start again at 1 when heading ids are off (#97, #101, #104).
 - Throw `CarveRenderError` for every render loss under `strict_losses`. Some renders returned an empty page instead (#97).
 - Text, Markdown and ANSI exports follow the profile and the exporters of its extensions. The `comment` profile no longer expands includes in an export, and Markdown exports write `social` links (#97).
