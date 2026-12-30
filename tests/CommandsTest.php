@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace MarkupCarve\LaravelCarve\Tests;
 
+use Illuminate\Console\OutputStyle;
 use Illuminate\Support\Facades\Artisan;
 use MarkupCarve\Carve\Option\ImportFormat;
 use MarkupCarve\LaravelCarve\Commands\ImportLosses;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Output\ConsoleOutput;
 use Symfony\Component\Console\Output\StreamOutput;
@@ -291,6 +293,19 @@ class CommandsTest extends TestCase
         $lines = explode("\n", rtrim((string)stream_get_contents($stream)));
         self::assertCount(5_000, $lines);
         self::assertSame('a.md:9999: warning markdown-definition Denied URL scheme in reference definition', $lines[4_999]);
+    }
+
+    public function testLossesReachAnErrorOutputWithALaravelStyle(): void
+    {
+        $source = '<p>a</p><script>x()</script>';
+        $result = app(CarveManager::class)->importResult($source, ImportFormat::Html);
+        $errors = new BufferedOutput();
+        $output = new ConsoleOutput();
+        // An OutputStyle reads an iterable twice, which a generator does not allow.
+        $output->setErrorOutput(new OutputStyle(new ArrayInput([]), $errors));
+        ImportLosses::write($output, $result, 'a.html', $source, true, true);
+
+        self::assertSame("a.html:1:9: warning import-element-dropped Raw content dropped with rawHtml off\n", $errors->fetch());
     }
 
     public function testConvertPlacesLossesWithTheMbstringPolyfill(): void

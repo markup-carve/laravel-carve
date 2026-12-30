@@ -56,7 +56,9 @@ final class ImportLosses
             }
             $output = new StreamOutput($stream, $output->getVerbosity());
         }
-        $output->writeln($lines, OutputInterface::OUTPUT_RAW);
+        foreach ($lines as $line) {
+            $output->writeln($line, OutputInterface::OUTPUT_RAW);
+        }
     }
 
     /**
