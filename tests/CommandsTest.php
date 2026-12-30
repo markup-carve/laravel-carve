@@ -305,7 +305,7 @@ class CommandsTest extends TestCase
         $output->setErrorOutput(new OutputStyle(new ArrayInput([]), $errors));
         ImportLosses::write($output, $result, 'a.html', $source, true, true);
 
-        self::assertSame("a.html:1:9: warning import-element-dropped Raw content dropped with rawHtml off\n", $errors->fetch());
+        self::assertSame("a.html:1:9: warning import-element-dropped Raw content dropped with rawHtml off\n", str_replace(PHP_EOL, "\n", $errors->fetch()));
     }
 
     public function testConvertPlacesLossesWithTheMbstringPolyfill(): void
