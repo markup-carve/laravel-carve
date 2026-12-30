@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MarkupCarve\LaravelCarve\Commands;
 
 use Illuminate\Console\Command;
+use MarkupCarve\Carve\Option\ImportFormat;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
@@ -52,9 +53,8 @@ class ConvertCommand extends Command
         }
 
         try {
-            $output = match ($from) {
-                'markdown', 'gfm' => $carve->fromMarkdown($source, $from),
-                'html' => $carve->fromHtml($source),
+            $result = match ($from) {
+                'markdown', 'gfm', 'html' => $carve->importResult($source, ImportFormat::from($from)),
                 default => null,
             };
         } catch (Throwable $exception) {
@@ -63,23 +63,25 @@ class ConvertCommand extends Command
             return self::FAILURE;
         }
 
-        if ($output === null) {
+        if ($result === null) {
             $this->components->error('Cannot tell the input format. Pass --from=markdown, --from=gfm or --from=html.');
 
             return self::FAILURE;
         }
 
         $target = $this->option('output');
+        $writesFile = is_string($target) && $target !== '';
+        ImportLosses::write($this->output->getOutput(), $result, $path, $source, $from === 'html', !$writesFile);
 
-        if (is_string($target) && $target !== '') {
-            if (@file_put_contents($target, $output) === false) {
+        if ($writesFile) {
+            if (@file_put_contents($target, $result->source) === false) {
                 $this->components->error("Cannot write to [{$target}].");
 
                 return self::FAILURE;
             }
             $this->components->info("Written to [{$target}].");
         } else {
-            $this->output->write($output, false, OutputInterface::OUTPUT_RAW);
+            $this->output->write($result->source, false, OutputInterface::OUTPUT_RAW);
         }
 
         return self::SUCCESS;

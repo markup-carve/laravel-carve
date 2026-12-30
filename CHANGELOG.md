@@ -11,6 +11,7 @@
 - Refuse the first cycle of a file that includes itself, which was printed twice, and ask an include resolver once per request in a render (#97).
 - Reading an `AsCarve` attribute always uses the profile of the attribute, also after an object was assigned to it. Serializing a Tiptap column keeps empty JSON objects (#97).
 - `carve:fmt`, `carve:convert` and `carve:render` keep text such as `<info>` in their output (#97).
+- `carve:convert` prints a warning on the error output for content that Carve could not keep, such as a dropped `<script>`. The exit code stays 0, and `Carve::importResult()` returns the same diagnostics (#105).
 - Keep the indentation of the first line in an `<x-carve>` slot (#97).
 - Count warning columns in characters instead of bytes, place warnings of an included text in that text, and report the number of suppressed warnings (#97).
 - Accept cases of the `Name` enum in the `extensions` setting (#97).

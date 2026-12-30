@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace MarkupCarve\LaravelCarve\Tests;
 
 use Illuminate\Support\Facades\Artisan;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Console\Output\ConsoleOutput;
 
 class CommandsTest extends TestCase
 {
@@ -98,6 +101,101 @@ class CommandsTest extends TestCase
             unlink($file);
             rmdir($dir);
         }
+    }
+
+    /**
+     * @return array<string, array{string, string, string, string}>
+     */
+    public static function lossyInputs(): array
+    {
+        return [
+            'html' => ['a.html', "<p>é</p>\n<p>a</p><script>x()</script>", "é\n\na\n", ":2:9: warning import-element-dropped Raw content dropped with rawHtml off\n"],
+            'gfm' => ['a.md', "é\n\n> ```js title=\"x\"\n> a\n> ```\n", "é\n\n> ```js\n> a\n> ```\n", ":3:9: warning import-attribute-dropped Code fence info after the language dropped\n"],
+        ];
+    }
+
+    #[DataProvider('lossyInputs')]
+    public function testConvertPrintsTheLossesOfTheImportAsWarnings(string $name, string $content, string $converted, string $loss): void
+    {
+        $dir = sys_get_temp_dir() . '/carve-losses-' . bin2hex(random_bytes(6));
+        mkdir($dir);
+        $path = $dir . '/' . $name;
+        file_put_contents($path, $content);
+        try {
+            self::assertSame([0, $converted, $path . $loss], $this->convert(['path' => $path]));
+
+            self::assertSame(0, Artisan::call('carve:convert', ['path' => $path, '--output' => $dir . '/out.crv']));
+            self::assertStringContainsString($path . $loss, Artisan::output());
+            self::assertSame($converted, file_get_contents($dir . '/out.crv'));
+        } finally {
+            foreach (glob($dir . '/*') ?: [] as $file) {
+                unlink($file);
+            }
+            rmdir($dir);
+        }
+    }
+
+    public function testConvertCountsTheLossesTheImportHeldBack(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'carve-import-');
+        self::assertNotFalse($file);
+        file_put_contents($file, '<p>a</p>' . str_repeat('<script>x</script>', 103));
+        try {
+            [$status, , $errors] = $this->convert(['path' => $file, '--from' => 'html']);
+            self::assertSame(0, $status);
+            self::assertStringEndsWith($file . ": 3 more not shown\n", $errors);
+        } finally {
+            unlink($file);
+        }
+    }
+
+    public function testConvertPrintsNoWarningForAnImportWithoutLosses(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'carve-import-');
+        self::assertNotFalse($file);
+        file_put_contents($file, "# T\n\n[a](b) <b>x</b>\n");
+        try {
+            self::assertSame([0, "= T\n\n[a](b) *x*\n", ''], $this->convert(['path' => $file, '--from' => 'gfm']));
+        } finally {
+            unlink($file);
+        }
+    }
+
+    /**
+     * @param array<string, string> $arguments
+     *
+     * @return array{int, string, string} The exit code, the standard output and the error output.
+     */
+    private function convert(array $arguments): array
+    {
+        $stream = fopen('php://memory', 'w+b');
+        self::assertNotFalse($stream);
+        $errors = new BufferedOutput();
+        $output = new class ($stream) extends ConsoleOutput {
+            /**
+             * @var resource
+             */
+            private $stream;
+
+            /**
+             * @param resource $stream
+             */
+            public function __construct($stream)
+            {
+                parent::__construct();
+                $this->stream = $stream;
+            }
+
+            protected function doWrite(string $message, bool $newline): void
+            {
+                fwrite($this->stream, $message . ($newline ? PHP_EOL : ''));
+            }
+        };
+        $output->setErrorOutput($errors);
+        $status = Artisan::call('carve:convert', $arguments, $output);
+        rewind($stream);
+
+        return [$status, (string)stream_get_contents($stream), $errors->fetch()];
     }
 
     public function testConvertCommandImportsGitHubFlavoredMarkdown(): void
