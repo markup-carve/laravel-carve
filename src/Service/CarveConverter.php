@@ -75,8 +75,9 @@ class CarveConverter implements CarveConverterInterface
             $this->includeRoot = rtrim($root, DIRECTORY_SEPARATOR) ?: '/';
         }
         $this->options = $options;
-        if (isset($options['includes'])) {
-            // A custom store may change while the Carve source remains identical.
+        $social = is_array($options['social'] ?? null) ? $options['social'] : [];
+        if (isset($options['includes']) || ($cacheVersion === null && (isset($social['resolveMention']) || isset($social['resolveTag'])))) {
+            // What a resolver answers may change while the Carve source remains identical.
             $this->cache = null;
         }
         $this->writers = Carve::writers();

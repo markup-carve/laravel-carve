@@ -89,6 +89,7 @@ final readonly class HostOptions
             profile: RenderProfile::from($this->string('profile', 'full')),
             social: $target === 'markdown' ? $this->social() : OptionDefault::Unset,
             headingShift: $target === 'markdown' ? $this->integer('headingShift', 0) : OptionDefault::Unset,
+            roundtrip: $target === 'markdown' ? $this->boolean('roundtrip', false) : OptionDefault::Unset,
         );
     }
 
@@ -185,7 +186,7 @@ final readonly class HostOptions
         }
         if ($resolver instanceof Closure) {
             $parameters = (new ReflectionFunction($resolver))->getParameters();
-            $type = $parameters[0]->getType() ?? null;
+            $type = isset($parameters[0]) ? $parameters[0]->getType() : null;
             if (!$type instanceof ReflectionNamedType || $type->getName() !== IncludeRequest::class) {
                 $legacy = $resolver;
                 $resolver = static function (IncludeRequest $request) use ($legacy): IncludeResponse {

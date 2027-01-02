@@ -61,18 +61,15 @@ class LaravelCarveServiceProvider extends ServiceProvider
             }
 
             $converters = [];
-            foreach ($config['converters'] ?? [] as $name => $converterConfig) {
+            foreach (array_keys($config['converters'] ?? []) ?: ['default'] as $name) {
                 $converters[$name] = function () use ($configRepository, $name, $cache, $factory, $logger): CarveConverter {
-                    /** @var array<string, mixed> $settings */
-                    $settings = $configRepository->get('carve.converters.' . $name, []);
+                    // Not read as 'carve.converters.<name>': Laravel splits a key at the dots, which a name may have.
+                    /** @var array<string, array<string, mixed>> $profiles */
+                    $profiles = $configRepository->get('carve.converters', []);
                     $includeRoot = $configRepository->get('carve.include_root');
 
-                    return $this->buildConverter($settings, $cache, $factory, is_string($includeRoot) ? $includeRoot : null, $logger, $configRepository->get('carve.cache', []));
+                    return $this->buildConverter($profiles[$name] ?? [], $cache, $factory, is_string($includeRoot) ? $includeRoot : null, $logger, $configRepository->get('carve.cache', []));
                 };
-            }
-
-            if ($converters === []) {
-                $converters['default'] = new CarveConverter(cache: $cache, includeRoot: $config['include_root'] ?? null, logger: $logger);
             }
 
             return new CarveManager(

@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace MarkupCarve\LaravelCarve\Tests;
 
+use Illuminate\Cache\Events\KeyWritten;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Foundation\Application;
+use Illuminate\Support\Facades\Event;
 use MarkupCarve\LaravelCarve\Facades\Carve;
 use MarkupCarve\LaravelCarve\Service\CarveConverterInterface;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
@@ -158,5 +160,40 @@ class LaravelCarveServiceProviderTest extends TestCase
 
         $this->assertSame($first, $second);
         $this->assertStringContainsString('<strong>world</strong>', $first);
+    }
+
+    public function testAConverterNameWithADotKeepsItsSettings(): void
+    {
+        config()->set('carve.converters', ['post.preview' => ['profile' => 'comment']]);
+        $this->app()->forgetInstance(CarveManager::class);
+
+        self::assertSame('<p># News</p>', $this->app()->make(CarveManager::class)->toHtml('= News', 'post.preview'));
+    }
+
+    public function testTheFallbackConverterUsesTheCacheSettings(): void
+    {
+        config()->set('carve.converters', []);
+        config()->set('carve.cache', ['enabled' => true, 'store' => 'array', 'prefix' => 'docs', 'ttl' => 1]);
+        $this->app()->forgetInstance(CarveManager::class);
+        $events = [];
+        Event::listen(KeyWritten::class, static function (KeyWritten $event) use (&$events): void {
+            $events[] = [$event->key, $event->seconds];
+        });
+
+        $this->app()->make(CarveManager::class)->render('= News');
+
+        self::assertCount(1, $events);
+        self::assertStringStartsWith('docs_render_', $events[0][0]);
+        self::assertSame(1, $events[0][1]);
+    }
+
+    public function testAnIncludeResolverWithoutParameters(): void
+    {
+        config()->set('carve.converters.custom', ['include_resolver' => static fn (): array => ['text' => 'June', 'id' => 'month.crv']]);
+        $this->app()->forgetInstance(CarveManager::class);
+        $manager = $this->app()->make(CarveManager::class);
+
+        self::assertSame('<p>June</p>', $manager->toHtml('{{ month.crv }}', 'custom'));
+        self::assertSame('<p>Plain</p>', $manager->toHtml('Plain', 'custom'));
     }
 }

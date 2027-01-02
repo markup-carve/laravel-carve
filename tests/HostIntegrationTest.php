@@ -738,7 +738,9 @@ class HostIntegrationTest extends TestCase
     {
         foreach (["A\r\n\r\n😀é [x][missing]\n", "\u{FEFF}é\nb\u{FEFF}c", "\n\n", ''] as $source) {
             $positions = new SourcePositions($source);
-            foreach (range(0, strlen($source)) as $offset) {
+            $offsets = range(0, strlen($source));
+            // In reading order, then backwards: the lookup continues from its last position.
+            foreach ([...$offsets, ...array_reverse($offsets)] as $offset) {
                 if ((ord($source[$offset] ?? '') & 0xC0) === 0x80) {
                     continue;
                 }

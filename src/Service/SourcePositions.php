@@ -16,6 +16,13 @@ final class SourcePositions
      */
     private array $starts = [0];
 
+    /**
+     * The last offset and its column, so that findings on one long line continue from each other.
+     *
+     * @var array{int, int}
+     */
+    private array $last = [0, 1];
+
     public function __construct(private readonly string $source)
     {
         $at = 0;
@@ -41,11 +48,18 @@ final class SourcePositions
                 $high = $middle - 1;
             }
         }
-        $start = $this->starts[$low];
+        [$start, $column] = $this->last;
+        if ($start < $this->starts[$low] || $start > $offset) {
+            $start = $this->starts[$low];
+            $column = 1;
+        }
         if ($start === 0 && $offset >= 3 && str_starts_with($this->source, "\xEF\xBB\xBF")) {
             $start = 3;
         }
 
-        return ['line' => $low + 1, 'column' => mb_strlen(substr($this->source, $start, $offset - $start), 'UTF-8') + 1];
+        $column += mb_strlen(substr($this->source, $start, $offset - $start), 'UTF-8');
+        $this->last = [$offset, $column];
+
+        return ['line' => $low + 1, 'column' => $column];
     }
 }
