@@ -175,4 +175,15 @@ class CarveManagerTest extends TestCase
         $source = "![alt][missing]\n";
         self::assertEquals(Carve::lint($source), $this->manager->lint($source));
     }
+
+    public function testToHtmlRawKeepsTheUrlPolicyOfTheDefaultConverter(): void
+    {
+        $manager = new CarveManager(['default' => new CarveConverter(['urlPolicy' => ['allow' => ['https']]])]);
+        $source = '[Ask](mailto:info@example.org) `<b>x</b>`{=html}';
+
+        self::assertSame('<p><a href="">Ask</a> <b>x</b></p>', $manager->toHtmlRaw($source));
+        $manager->extend('default', static fn (CarveConverter $converter) => $converter->setOption('urlPolicy', ['allow' => ['mailto']]));
+        self::assertSame('<p><a href="mailto:info@example.org">Ask</a> <b>x</b></p>', $manager->toHtmlRaw($source));
+        self::assertSame('<p><b>x</b></p>', (new CarveManager([]))->toHtmlRaw('`<b>x</b>`{=html}'));
+    }
 }

@@ -1,6 +1,6 @@
 # Blade usage
 
-The HTML directive and component render with the selected named profile. The raw HTML directive enables rawHtml for trusted source while retaining URL policy. The text directive uses the engine's plain-text writer.
+The HTML directive and component render with the selected named profile. The raw HTML directive enables rawHtml for trusted source while retaining the url_policy of the default converter. The text directive uses the engine's plain-text writer.
 
 ## Several texts on one page
 

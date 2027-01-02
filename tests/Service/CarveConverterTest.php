@@ -10,6 +10,7 @@ use InvalidArgumentException;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\NodeType;
 use MarkupCarve\LaravelCarve\Service\CarveConverter;
+use MarkupCarve\LaravelCarve\Service\CarveManager;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -366,5 +367,26 @@ class CarveConverterTest extends TestCase
 
         $this->assertStringContainsString('ROCKET', $rocket->toHtml('see :x: here'));
         $this->assertStringContainsString('TADA', $tada->toHtml('see :x: here'));
+    }
+
+    public function testMarkdownRoundtripKeepsAdmonitions(): void
+    {
+        $source = "::: note\nBring water.\n:::\n";
+        $converter = new CarveConverter(['roundtrip' => true]);
+
+        $markdown = $converter->toMarkdown($source);
+        self::assertSame("<!-- carve: ::: note -->\nBring water.\n\n<!-- carve: ::: -->\n", $markdown);
+        self::assertSame($source, (new CarveManager([]))->fromMarkdown($markdown));
+        self::assertSame((new CarveConverter())->toText($source), $converter->toText($source));
+        self::assertSame((new CarveConverter())->toAnsi($source), $converter->toAnsi($source));
+    }
+
+    public function testASocialResolverBypassesCache(): void
+    {
+        DailyUrls::$day = 'monday';
+        $converter = new CarveConverter(['social' => ['resolveMention' => new DailyUrls()]], new Repository(new ArrayStore()), cacheVersion: '1');
+        self::assertStringContainsString('href="/monday/Ada"', $converter->toHtml('@Ada'));
+        DailyUrls::$day = 'tuesday';
+        self::assertStringContainsString('href="/tuesday/Ada"', $converter->toHtml('@Ada'));
     }
 }
