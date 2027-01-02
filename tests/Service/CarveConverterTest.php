@@ -9,6 +9,9 @@ use Illuminate\Cache\Repository;
 use InvalidArgumentException;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\NodeType;
+use MarkupCarve\Carve\Extension\Name;
+use MarkupCarve\Carve\Extension\Output\Element;
+use MarkupCarve\Carve\Extension\Output\Text;
 use MarkupCarve\LaravelCarve\Service\CarveConverter;
 use MarkupCarve\LaravelCarve\Service\CarveManager;
 use PHPUnit\Framework\TestCase;
@@ -367,6 +370,15 @@ class CarveConverterTest extends TestCase
 
         $this->assertStringContainsString('ROCKET', $rocket->toHtml('see :x: here'));
         $this->assertStringContainsString('TADA', $tada->toHtml('see :x: here'));
+    }
+
+    public function testBuildTimeTocRendererIsUsedInStaticMode(): void
+    {
+        $toc = Name::TableOfContents->create([])->definitions()[0]
+            ->withBuildTimeRenderer(static fn (): Element => new Element('nav', [], [new Text('Static')]));
+
+        self::assertStringContainsString('<nav>Static</nav>', (new CarveConverter(['mode' => 'static', 'extensions' => [$toc]]))->toHtml('= A'));
+        self::assertStringContainsString('<nav class="toc"', (new CarveConverter(['extensions' => [$toc]]))->toHtml('= A'));
     }
 
     public function testMarkdownRoundtripKeepsAdmonitions(): void
