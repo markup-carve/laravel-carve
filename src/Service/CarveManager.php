@@ -308,8 +308,13 @@ class CarveManager
 
     private function getRawConverter(): CarveConverter
     {
-        if ($this->rawConverter === null) {
-            $this->rawConverter = new CarveConverter(options: ['rawHtml' => true]);
+        $options = ['rawHtml' => true];
+        $default = isset($this->converters[$this->defaultConverter]) ? $this->getConverter(null) : null;
+        if ($default instanceof CarveConverter && isset($default->options()['urlPolicy'])) {
+            $options['urlPolicy'] = $default->options()['urlPolicy'];
+        }
+        if ($this->rawConverter?->options() !== $options) {
+            $this->rawConverter = new CarveConverter(options: $options);
         }
 
         return $this->rawConverter;
