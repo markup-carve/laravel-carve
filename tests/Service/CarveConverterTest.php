@@ -384,7 +384,7 @@ class CarveConverterTest extends TestCase
     public function testASocialResolverBypassesCache(): void
     {
         DailyUrls::$day = 'monday';
-        $converter = new CarveConverter(['social' => ['resolveMention' => new DailyUrls()]], new Repository(new ArrayStore()));
+        $converter = new CarveConverter(['social' => ['resolveMention' => new DailyUrls()]], new Repository(new ArrayStore()), cacheVersion: '1');
         self::assertStringContainsString('href="/monday/Ada"', $converter->toHtml('@Ada'));
         DailyUrls::$day = 'tuesday';
         self::assertStringContainsString('href="/tuesday/Ada"', $converter->toHtml('@Ada'));

@@ -76,7 +76,7 @@ class CarveConverter implements CarveConverterInterface
         }
         $this->options = $options;
         $social = is_array($options['social'] ?? null) ? $options['social'] : [];
-        if (isset($options['includes']) || ($cacheVersion === null && (isset($social['resolveMention']) || isset($social['resolveTag'])))) {
+        if (isset($options['includes']) || isset($social['resolveMention']) || isset($social['resolveTag'])) {
             // What a resolver answers may change while the Carve source remains identical.
             $this->cache = null;
         }
