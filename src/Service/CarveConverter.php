@@ -133,7 +133,8 @@ class CarveConverter implements CarveConverterInterface
                 continue;
             }
             foreach ($definitions as $definition) {
-                if (($definition->name === 'carve.toc' || $definition->name === 'carve.tocPlacement') && $definition->renderer === null) {
+                $own = $definition->renderer ?? (($options['mode'] ?? null) === 'static' ? $definition->buildTimeRenderer : null);
+                if ($own === null && ($definition->name === 'carve.toc' || $definition->name === 'carve.tocPlacement')) {
                     $defaults[$definition->name] = 'standard';
                 }
             }
